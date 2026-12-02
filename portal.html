@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>Staff Portal – Deena Trans Services</title>
+  <link rel="icon" type="image/x-icon" href="images/favicon.ico">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --g50:#EAF7F0; --g100:#C2EBDA; --g500:#29915F; --g600:#1E7049; --g700:#145134; --g800:#0B3823;
+      --gr50:#F8FAF9; --gr100:#EEF2EF; --gr200:#D4DDD7; --gr400:#8A9E92; --gr600:#4A5C50; --gr800:#1E2B23;
+      --red:#C0392B; --amber:#B7791F; --blue:#2B6CB0;
+      --r:12px; --sh:0 4px 18px rgba(30,70,40,.10);
+    }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { font-family:'Plus Jakarta Sans',sans-serif; background:var(--gr50); color:var(--gr800); font-size:14px; }
+    button, input, select, textarea { font:inherit; }
+    .hidden { display:none !important; }
+
+    /* Login */
+    .login-wrap { min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px;
+      background:linear-gradient(135deg,var(--g700),var(--g500)); }
+    .login-card { background:#fff; border-radius:18px; padding:36px 30px; width:100%; max-width:380px; box-shadow:var(--sh); }
+    .login-card h1 { font-size:22px; margin-bottom:4px; display:flex; align-items:center; gap:10px; }
+    .login-card h1 img { width:30px; height:30px; border-radius:6px; }
+    .login-card p.sub { color:var(--gr400); margin-bottom:24px; }
+    .msg { padding:10px 12px; border-radius:8px; margin-bottom:14px; font-size:13px; }
+    .msg.err { background:#FDECEA; color:var(--red); }
+    .msg.ok { background:var(--g50); color:var(--g700); }
+    .link-btn { background:none; border:none; color:var(--g600); cursor:pointer; font-size:13px; margin-top:12px; }
+
+    /* Forms */
+    label { display:block; font-weight:600; font-size:12px; color:var(--gr600); margin:0 0 5px; }
+    input, select, textarea { width:100%; padding:10px 12px; border:1.5px solid var(--gr200); border-radius:8px; background:#fff; }
+    input:focus, select:focus, textarea:focus { outline:none; border-color:var(--g500); }
+    textarea { min-height:70px; resize:vertical; }
+    .field { margin-bottom:14px; }
+    .row { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+    .btn { padding:10px 16px; border:none; border-radius:8px; background:var(--g500); color:#fff; font-weight:600; cursor:pointer; }
+    .btn:hover { background:var(--g600); }
+    .btn.full { width:100%; }
+    .btn.light { background:var(--gr100); color:var(--gr800); }
+    .btn.danger { background:var(--red); }
+    .btn.sm { padding:6px 10px; font-size:12px; }
+
+    /* Layout */
+    header.top { background:var(--g800); color:#fff; padding:12px 20px; display:flex; align-items:center; gap:14px; position:sticky; top:0; z-index:10; }
+    header.top .brand { font-weight:700; display:flex; align-items:center; gap:8px; }
+    header.top .brand img { width:24px; height:24px; border-radius:4px; }
+    header.top .who { margin-left:auto; font-size:13px; opacity:.85; }
+    .tabs { display:flex; gap:4px; background:#fff; border-bottom:1px solid var(--gr200); padding:0 16px; overflow-x:auto; }
+    .tab { padding:14px 14px; border:none; background:none; cursor:pointer; font-weight:600; color:var(--gr400); border-bottom:3px solid transparent; white-space:nowrap; }
+    .tab.active { color:var(--g600); border-color:var(--g500); }
+    main { max-width:1200px; margin:0 auto; padding:20px 16px 60px; }
+    .toolbar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:16px; }
+    .toolbar h2 { font-size:18px; margin-right:auto; }
+    .toolbar select, .toolbar input { width:auto; }
+    .card { background:#fff; border-radius:var(--r); box-shadow:var(--sh); padding:18px; }
+
+    /* Tables */
+    .table-wrap { overflow-x:auto; }
+    table { width:100%; border-collapse:collapse; }
+    th { text-align:left; font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--gr400); padding:10px; border-bottom:1px solid var(--gr200); }
+    td { padding:10px; border-bottom:1px solid var(--gr100); vertical-align:top; }
+    tr:hover td { background:var(--gr50); }
+    td .small { color:var(--gr400); font-size:12px; }
+    .empty { text-align:center; color:var(--gr400); padding:30px; }
+
+    .badge { display:inline-block; padding:3px 9px; border-radius:20px; font-size:11px; font-weight:700; text-transform:capitalize; }
+    .s-new { background:#FEF3C7; color:var(--amber); }
+    .s-confirmed { background:#E0ECFA; color:var(--blue); }
+    .s-assigned { background:#EDE4FA; color:#6B46C1; }
+    .s-on_the_way { background:#E0F4FA; color:#0E7490; }
+    .s-picked_up { background:#E0F4FA; color:#0E7490; }
+    .s-completed { background:var(--g50); color:var(--g700); }
+    .s-cancelled { background:#FDECEA; color:var(--red); }
+    .paid { color:var(--g600); font-weight:700; } .unpaid { color:var(--red); font-weight:700; }
+
+    /* Stats */
+    .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; margin-bottom:18px; }
+    .stat { background:#fff; border-radius:var(--r); box-shadow:var(--sh); padding:16px; }
+    .stat .lbl { font-size:12px; color:var(--gr400); font-weight:600; }
+    .stat .val { font-size:24px; font-weight:700; margin-top:4px; }
+
+    /* Driver job cards */
+    .jobs { display:grid; grid-template-columns:repeat(auto-fill,minmax(290px,1fr)); gap:14px; }
+    .job { background:#fff; border-radius:var(--r); box-shadow:var(--sh); padding:16px; }
+    .job .when { font-weight:700; font-size:15px; margin-bottom:6px; }
+    .job .route { margin:8px 0; line-height:1.6; }
+    .job .meta { color:var(--gr600); font-size:13px; line-height:1.6; }
+    .job .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+    .job .actions a { text-decoration:none; }
+
+    /* Modal */
+    .modal-bg { position:fixed; inset:0; background:rgba(0,0,0,.45); display:flex; align-items:flex-start; justify-content:center; padding:30px 12px; overflow-y:auto; z-index:50; }
+    .modal { background:#fff; border-radius:16px; width:100%; max-width:620px; padding:24px; }
+    .modal h3 { margin-bottom:16px; }
+    .modal .foot { display:flex; gap:8px; justify-content:flex-end; margin-top:8px; flex-wrap:wrap; }
+    .modal .foot .left { margin-right:auto; }
+
+    /* Simple bar chart */
+    .bars { display:flex; flex-direction:column; gap:8px; }
+    .bar-row { display:grid; grid-template-columns:80px 1fr 110px; gap:10px; align-items:center; font-size:13px; }
+    .bar-track { background:var(--gr100); border-radius:6px; height:14px; overflow:hidden; }
+    .bar-fill { background:var(--g500); height:100%; border-radius:6px; }
+
+    .setup { max-width:640px; margin:60px auto; line-height:1.7; }
+    .setup code { background:var(--gr100); padding:2px 6px; border-radius:4px; }
+
+    @media (max-width:600px) { .row { grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+
+<!-- Shown when Firebase is not set up yet -->
+<div id="setupView" class="hidden">
+  <div class="card setup">
+    <h2>Portal not set up yet</h2>
+    <p>Open <code>js/firebase-config.js</code> and paste your Firebase settings. See <code>PORTAL-SETUP.md</code> for the steps.</p>
+  </div>
+</div>
+
+<!-- LOGIN -->
+<div id="loginView" class="login-wrap hidden">
+  <form class="login-card" id="loginForm">
+    <h1><img src="images/favicon.ico" alt="">Staff Portal</h1>
+    <p class="sub">Deena Trans Services – Admin &amp; Driver</p>
+    <div id="loginMsg"></div>
+    <div class="field">
+      <label for="loginEmail">Email</label>
+      <input type="email" id="loginEmail" required autocomplete="username">
+    </div>
+    <div class="field">
+      <label for="loginPass">Password</label>
+      <input type="password" id="loginPass" required autocomplete="current-password">
+    </div>
+    <button class="btn full" type="submit" id="loginBtn">Log In</button>
+    <button class="link-btn" type="button" id="forgotBtn">Forgot password?</button>
+    <div style="margin-top:18px;"><a href="index.html" style="color:var(--gr400);font-size:13px;">← Back to website</a></div>
+  </form>
+</div>
+
+<!-- APP (after login) -->
+<div id="appView" class="hidden">
+  <header class="top">
+    <div class="brand"><img src="images/favicon.ico" alt="">Deena Trans Portal</div>
+    <div class="who" id="whoAmI"></div>
+    <button class="btn sm light" id="logoutBtn">Log Out</button>
+  </header>
+  <nav class="tabs" id="tabs"></nav>
+  <main>
+
+    <!-- ADMIN: BOOKINGS -->
+    <section data-page="bookings" class="page hidden">
+      <div class="toolbar">
+        <h2>Bookings</h2>
+        <input type="search" id="bkSearch" placeholder="Search name / phone / place">
+        <select id="bkStatus">
+          <option value="">All status</option>
+        </select>
+        <input type="month" id="bkMonth">
+        <button class="btn" id="newBookingBtn">+ New Booking</button>
+      </div>
+      <div class="card table-wrap">
+        <table>
+          <thead><tr><th>Date / Time</th><th>Customer</th><th>Route</th><th>Vehicle</th><th>Driver</th><th>Price</th><th>Status</th><th></th></tr></thead>
+          <tbody id="bkTable"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ADMIN: DRIVERS -->
+    <section data-page="drivers" class="page hidden">
+      <div class="toolbar">
+        <h2>Drivers &amp; Staff</h2>
+        <button class="btn" id="newDriverBtn">+ Add Driver</button>
+      </div>
+      <div class="card table-wrap">
+        <table>
+          <thead><tr><th>Name</th><th>Phone</th><th>Vehicle</th><th>Role</th><th>Status</th><th></th></tr></thead>
+          <tbody id="drvTable"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ADMIN: REPORTS -->
+    <section data-page="reports" class="page hidden">
+      <div class="toolbar">
+        <h2>Reports</h2>
+        <select id="repYear"></select>
+        <button class="btn light" id="csvBtn">⬇ Export CSV</button>
+      </div>
+      <div class="stats" id="repStats"></div>
+      <div class="row">
+        <div class="card">
+          <h3 style="margin-bottom:14px;">Revenue by month</h3>
+          <div class="bars" id="repMonths"></div>
+        </div>
+        <div class="card">
+          <h3 style="margin-bottom:14px;">Jobs by driver</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Driver</th><th>Jobs</th><th>Revenue</th></tr></thead>
+              <tbody id="repDrivers"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- DRIVER: MY JOBS -->
+    <section data-page="myjobs" class="page hidden">
+      <div class="toolbar">
+        <h2>My Jobs</h2>
+        <select id="jobFilter">
+          <option value="active">Active jobs</option>
+          <option value="today">Today</option>
+          <option value="completed">Completed</option>
+          <option value="all">All</option>
+        </select>
+      </div>
+      <div class="stats" id="jobStats"></div>
+      <div class="jobs" id="jobList"></div>
+    </section>
+
+  </main>
+</div>
+
+<!-- MODAL -->
+<div id="modalBg" class="modal-bg hidden">
+  <div class="modal" id="modal"></div>
+</div>
+
+<script type="module" src="js/portal.js"></script>
+</body>
+</html>

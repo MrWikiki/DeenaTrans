@@ -370,6 +370,7 @@
     <a href="#services">Services</a>
     <a href="#booking">Book Now</a>
     <a href="#faq">FAQ</a>
+    <a href="portal.html">Staff Login</a>
   </div>
 </nav>
 
@@ -635,7 +636,7 @@
             <textarea id="eMessage" placeholder="Tell us your pickup location, destination, number of passengers, and any special requests..."></textarea>
           </div>
           <button class="form-submit email-btn" id="btnSubmitEmail">✉️ Send Enquiry via Email</button>
-          <p class="email-note">Your email app will open with a pre-filled message to deenат<a href="/cdn-cgi/l/email-protection" class="__cf_email__" data-cfemail="cfbdaea1bc8faaa2aea6a3e1aca0a2">[email&#160;protected]</a></p>
+          <p class="email-note">Your email app will open with a pre-filled message to <a href="mailto:info.deena@dtserve.my">info.deena@dtserve.my</a></p>
         </div>
         <div class="booking-success" id="emailSuccess">
           <div class="big-check">📧</div>
@@ -719,7 +720,7 @@
 <!-- FOOTER -->
 <footer>
   <strong>Deena Trans Services</strong> — Professional Airport Transfers &amp; Interstate Travel, Malaysia<br>
-  <span style="margin-top: 6px; display: inline-block;">© 2025 Deena Trans Services. All rights reserved.</span>
+  <span style="margin-top: 6px; display: inline-block;">© <span id="year">2025</span> Deena Trans Services. All rights reserved.</span>
 </footer>
 
 <!-- FLOATING BUTTONS -->
@@ -738,7 +739,8 @@
   </a>
 </div>
 
-<script data-cfasync="false" src="/cdn-cgi/scripts/5c5dd728/cloudflare-static/email-decode.min.js"></script><script src="js/gallery.js"></script>
+<script src="js/gallery.js"></script>
+<script type="module" src="js/booking-save.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function() {
 
@@ -794,6 +796,11 @@ document.addEventListener('DOMContentLoaded', function() {
       + 'Passengers: ' + pax + '\n'
       + 'Notes: ' + (notes || 'None');
 
+    // Save booking to database (if portal is set up)
+    if (window.saveBooking) {
+      window.saveBooking({ name, phone, from, to, date, time, vehicle, pax: Number(pax) || 1, notes, source: 'whatsapp' });
+    }
+
     window.open('https://wa.me/+601157152406?text=' + encodeURIComponent(msg), '_blank');
     document.getElementById('bookingForm').style.display = 'none';
     document.getElementById('bookingSuccess').style.display = 'block';
@@ -826,10 +833,17 @@ document.addEventListener('DOMContentLoaded', function() {
       + 'Thank you.'
     );
 
+    // Save enquiry to database (if portal is set up)
+    if (window.saveBooking) {
+      window.saveBooking({ name, phone, email, date, time, notes: message, source: 'email' });
+    }
+
     window.location.href = 'mailto:info.deena@dtserve.my?subject=' + subject + '&body=' + body;
     document.getElementById('emailForm').style.display = 'none';
     document.getElementById('emailSuccess').style.display = 'block';
   });
+
+  document.getElementById('year').textContent = new Date().getFullYear();
 
   // ── FAQ ACCORDION ──
   document.querySelectorAll('.faq-q').forEach(function(q) {

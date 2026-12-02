@@ -1,0 +1,41 @@
+rules_version = '2';
+// Paste this into Firebase Console > Firestore Database > Rules, then Publish
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function profile() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function isAdmin() { return signedIn() && profile().role == 'admin' && profile().active != false; }
+    function isDriver() { return signedIn() && profile().role == 'driver' && profile().active != false; }
+
+    // Staff profiles: user reads own profile, admin manages all
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow write: if isAdmin();
+    }
+
+    match /bookings/{id} {
+      // Public website form can only create a new, unassigned booking
+      allow create: if isAdmin() || (
+        request.resource.data.status == 'new' &&
+        request.resource.data.driverId == '' &&
+        request.resource.data.price == 0 &&
+        request.resource.data.paid == false
+      );
+      allow read: if isAdmin() || (isDriver() && resource.data.driverId == request.auth.uid);
+      allow delete: if isAdmin();
+      allow update: if isAdmin() || (
+        isDriver() &&
+        resource.data.driverId == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['status', 'paid', 'payMethod', 'updatedAt', 'completedAt']) &&
+        request.resource.data.status in ['assigned', 'on_the_way', 'picked_up', 'completed']
+      );
+    }
+
+    // Invoice number counter
+    match /counters/{id} {
+      allow read, write: if isAdmin();
+    }
+  }
+}

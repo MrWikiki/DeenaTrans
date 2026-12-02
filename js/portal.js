@@ -15,7 +15,7 @@ const {
   sendPasswordResetEmail, createUserWithEmailAndPassword
 } = await import(FB + "firebase-auth.js");
 const {
-  getFirestore, collection, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc,
+  getFirestore, collection, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, arrayUnion, arrayRemove,
   onSnapshot, query, where, serverTimestamp, runTransaction
 } = await import(FB + "firebase-firestore.js");
 
@@ -36,6 +36,7 @@ const DRIVER_NEXT = { assigned: "on_the_way", on_the_way: "picked_up", picked_up
 let me = null;          // current user profile { uid, name, role, ... }
 let bookings = [];      // bookings visible to current user
 let users = [];         // all staff (admin only)
+let offers = [];        // job offers (masked, no customer details)
 let unsubs = [];        // live listeners to stop on logout
 
 // ---------- Helpers ----------
@@ -162,7 +163,17 @@ function startAdmin() {
     users = s.docs.map((d) => ({ id: d.id, ...d.data() }));
     renderDrivers(); renderBookings(); renderReports();
   }));
+  unsubs.push(onSnapshot(collection(db, "offers"), (s) => {
+    offers = s.docs.map((d) => ({ id: d.id, ...d.data() }));
+    renderBookings();
+    if (window.refreshApplicants) window.refreshApplicants();
+  }));
 }
+
+// Driver ids who requested an offer
+const requestsFor = (id) => (offers.find((o) => o.id === id)?.requestedBy) || [];
+
+const openOffer = (id) => offers.find((o) => o.id === id && o.status === "open");
 
 // ----- Bookings list -----
 ["bkSearch", "bkStatus", "bkMonth"].forEach((id) => $(id).addEventListener("input", renderBookings));
@@ -185,7 +196,7 @@ function renderBookings() {
       <td>${esc(b.vehicle || "-")}<div class="small">${esc(b.plate || "")} · ${esc(b.pax || "")} pax</div></td>
       <td>${esc(b.driverName || "-")}</td>
       <td>${rm(b.price)}<div class="small ${b.paid ? "paid" : "unpaid"}">${b.paid ? "Paid" : "Unpaid"}</div></td>
-      <td>${badge(b.status)}</td>
+      <td>${badge(b.status)}${openOffer(b.id) ? `<div style="margin-top:4px"><span class="badge s-confirmed">📢 Offered · ${requestsFor(b.id).length} request(s)</span></div>` : ""}</td>
       <td><button class="btn sm light" data-edit="${b.id}">Open</button></td>
     </tr>`).join("") : `<tr><td colspan="8" class="empty">No bookings found.</td></tr>`;
 }
@@ -229,9 +240,10 @@ function bookingForm(b) {
       <div class="field"><label>Driver's car</label><input id="fCarInfo" disabled value="${esc(b.carModel ? b.carModel + " (" + b.plate + ")" : "-")}"></div>
     </div>
     <div class="row">
-      <div class="field"><label>Price (RM)</label><input type="number" step="0.01" min="0" id="fPrice" value="${esc(b.price)}"></div>
-      <div class="field"><label>Status</label><select id="fStatus">${stOpts}</select></div>
+      <div class="field"><label>Customer price (RM)</label><input type="number" step="0.01" min="0" id="fPrice" value="${esc(b.price)}"></div>
+      <div class="field"><label>Driver payout (RM)</label><input type="number" step="0.01" min="0" id="fPayout" value="${esc(b.payout || 0)}"></div>
     </div>
+    <div class="field"><label>Status</label><select id="fStatus">${stOpts}</select></div>
     <div class="row">
       <div class="field"><label>Payment</label>
         <select id="fPaid"><option value="0">Unpaid</option><option value="1" ${b.paid ? "selected" : ""}>Paid</option></select></div>
@@ -243,7 +255,9 @@ function bookingForm(b) {
     <div class="foot">
       ${isNew ? "" : `<button class="btn danger left" id="fDel">Delete</button>
         <a class="btn light" href="${waLink(b.phone)}" target="_blank" style="text-decoration:none;">💬 WhatsApp</a>
-        <button class="btn light" id="fInv">🧾 Invoice</button>`}
+        <button class="btn light" id="fInv">🧾 Invoice</button>
+        ${b.driverId ? `<button class="btn light" id="fNotify">📣 Notify${b.driverNotified && b.customerNotified ? " ✔" : ""}</button>` : ""}
+        ${!b.driverId && !["completed", "cancelled"].includes(b.status) ? `<button class="btn light" id="fOffer">📢 ${openOffer(b.id) ? "Job card" : "Offer to drivers"}</button>` : ""}`}
       <button class="btn light" id="fCancel">Close</button>
       <button class="btn" id="fSave">Save</button>
     </div>`);
@@ -266,7 +280,7 @@ function bookingForm(b) {
       vehicle: $("fVehicle").value.trim(), pax: Number($("fPax").value) || 1,
       driverId: drv?.id || "", driverName: drv?.name || "",
       plate: drv?.plate || "", carModel: drv ? [drv.carColor, drv.carBrand, drv.carModel].filter(Boolean).join(" ") : "",
-      price: Number($("fPrice").value) || 0, status: $("fStatus").value,
+      price: Number($("fPrice").value) || 0, payout: Number($("fPayout").value) || 0, status: $("fStatus").value,
       paid: $("fPaid").value === "1", payMethod: $("fMethod").value,
       notes: $("fNotes").value.trim(), updatedAt: serverTimestamp()
     };
@@ -279,6 +293,18 @@ function bookingForm(b) {
         await addDoc(collection(db, "bookings"), { ...data, email: "", source: "admin", createdAt: serverTimestamp() });
       } else {
         await updateDoc(doc(db, "bookings", b.id), data);
+        // Admin assigned a driver by hand, so close the open offer
+        if (data.driverId && openOffer(b.id)) {
+          await updateDoc(doc(db, "offers", b.id), { status: "closed" });
+        }
+        if (data.driverId) {
+          await saveOrderCard({ ...b, ...data }, drv);
+          if (data.driverId !== b.driverId) {
+            await updateDoc(doc(db, "bookings", b.id), { driverNotified: false, customerNotified: false });
+            closeModal();
+            return notifyPanel(b.id);
+          }
+        }
       }
       closeModal();
     } catch (err) {
@@ -293,7 +319,264 @@ function bookingForm(b) {
       closeModal();
     };
     $("fInv").onclick = () => printInvoice(b.id);
+    if ($("fNotify")) $("fNotify").onclick = () => notifyPanel(b.id);
+    if ($("fOffer")) $("fOffer").onclick = () => {
+      // Use values on screen, so admin does not need to save first
+      b = { ...b, date: $("fDate").value, time: $("fTime").value, vehicle: $("fVehicle").value.trim(),
+        pax: Number($("fPax").value) || 1, payout: Number($("fPayout").value) || 0 };
+      offerForm(b);
+    };
   }
+}
+
+// ----- Job offer (masked job card for drivers) -----
+// Only safe fields are copied to "offers". Name, phone, full address and customer price stay in "bookings".
+const offerLink = (id) => location.origin + location.pathname + "#offer=" + id;
+
+function offerText(o) {
+  return "🚖 JOB OFFER – Deena Trans\n\n"
+    + "📅 " + fmtDate(o.date) + (o.time ? ", " + o.time : "") + "\n"
+    + "📍 " + o.pickupArea + " → " + o.dropArea + "\n"
+    + "🚗 " + (o.vehicle || "Any") + " · " + o.pax + " pax\n"
+    + "💰 Payout: " + rm(o.payout) + "\n"
+    + (o.driverNote ? "📝 " + o.driverNote + "\n" : "")
+    + "\nInterested? Tap to request this job:\n" + offerLink(o.id);
+}
+
+function offerForm(b) {
+  const o = offers.find((x) => x.id === b.id);
+  const live = o && o.status === "open";
+  const v = live ? o : { pickupArea: b.from, dropArea: b.to, date: b.date, time: b.time,
+    vehicle: b.vehicle, pax: b.pax, payout: b.payout, driverNote: "" };
+
+  openModal(`
+    <h3>📢 Offer job to drivers</h3>
+    <div class="msg ok">Drivers will NOT see customer name, phone, full address or customer price.
+      Write only the general area below (e.g. "KLIA T1", "Bukit Bintang area").</div>
+    <div id="oMsg"></div>
+    <div class="row">
+      <div class="field"><label>Pickup area *</label><input id="oFrom" value="${esc(v.pickupArea)}"></div>
+      <div class="field"><label>Drop-off area *</label><input id="oTo" value="${esc(v.dropArea)}"></div>
+    </div>
+    <div class="row">
+      <div class="field"><label>Date</label><input type="date" id="oDate" value="${esc(v.date)}"></div>
+      <div class="field"><label>Time</label><input type="time" id="oTime" value="${esc(v.time)}"></div>
+    </div>
+    <div class="row">
+      <div class="field"><label>Vehicle</label><input id="oVeh" value="${esc(v.vehicle)}"></div>
+      <div class="field"><label>Passengers</label><input type="number" min="1" id="oPax" value="${esc(v.pax)}"></div>
+    </div>
+    <div class="row">
+      <div class="field"><label>Driver payout (RM) *</label><input type="number" step="0.01" min="0" id="oPay" value="${esc(v.payout || "")}"></div>
+      <div class="field"><label>Note for driver</label><input id="oNote" value="${esc(v.driverNote)}" placeholder="e.g. 2 big luggage"></div>
+    </div>
+    <div id="oApplicants"></div>
+    <div id="oCard"></div>
+    <div class="foot">
+      ${live ? `<button class="btn danger left" id="oStop">Stop offer</button>` : ""}
+      <button class="btn light" id="oClose">Close</button>
+      <button class="btn" id="oSave">${live ? "Update offer" : "Create offer"}</button>
+    </div>`);
+
+  // Show job card text with share buttons
+  const showCard = (offer) => {
+    const text = offerText(offer);
+    $("oCard").innerHTML = `
+      <label>Job card (send to drivers' WhatsApp group)</label>
+      <textarea id="oText" readonly style="min-height:170px">${esc(text)}</textarea>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 14px">
+        <button class="btn sm" id="oCopy">📋 Copy</button>
+        <a class="btn sm light" style="text-decoration:none" target="_blank"
+          href="https://wa.me/?text=${encodeURIComponent(text)}">💬 Share to WhatsApp</a>
+      </div>`;
+    $("oCopy").onclick = async () => {
+      try { await navigator.clipboard.writeText(text); } catch { $("oText").select(); document.execCommand("copy"); }
+      $("oCopy").textContent = "✔ Copied";
+    };
+  };
+  if (live) showCard(o);
+
+  // List of drivers who requested this job. Admin picks one.
+  window.refreshApplicants = () => {
+    if (!$("oApplicants")) return (window.refreshApplicants = null);
+    const list = requestsFor(b.id);
+    $("oApplicants").innerHTML = `<label>Driver requests (${list.length})</label>` + (list.length ? `
+      <div class="table-wrap" style="margin-bottom:14px"><table>
+        <thead><tr><th></th><th>Driver</th><th>Car</th><th>Jobs done</th><th></th></tr></thead>
+        <tbody>${list.map((uid) => {
+          const u = users.find((x) => x.id === uid) || { name: "(removed driver)" };
+          const done = bookings.filter((x) => x.driverId === uid && x.status === "completed").length;
+          return `<tr>
+            <td>${u.carPhoto ? `<img src="${u.carPhoto}" alt="" style="width:64px;height:44px;object-fit:cover;border-radius:6px">` : ""}</td>
+            <td><b>${esc(u.name)}</b><div class="small">${esc(u.phone || "")}</div></td>
+            <td>${esc(carLabel(u))}<div class="small">${esc(u.carCategory || "")} · ${esc(u.seats || "-")} seats</div></td>
+            <td>${done}</td>
+            <td style="white-space:nowrap">
+              ${u.phone ? `<a class="btn sm light" style="text-decoration:none" target="_blank" href="${waLink(u.phone)}">💬</a>` : ""}
+              <button class="btn sm" data-approve="${esc(uid)}">Approve</button>
+            </td></tr>`;
+        }).join("")}</tbody></table></div>`
+      : `<div class="small" style="color:var(--gr400);margin-bottom:14px">No requests yet.</div>`);
+  };
+  window.refreshApplicants();
+
+  $("oApplicants").addEventListener("click", async (e) => {
+    const uid = e.target.dataset.approve;
+    if (!uid) return;
+    const d = users.find((x) => x.id === uid);
+    if (!d || !confirm(`Give this job to ${d.name}?`)) return;
+    try {
+      const fresh = (await getDoc(doc(db, "bookings", b.id))).data();
+      const upd = {
+        driverId: d.id, driverName: d.name || "", plate: d.plate || "",
+        carModel: [d.carColor, d.carBrand, d.carModel].filter(Boolean).join(" "),
+        payout: Number($("oPay").value) || b.payout || 0,
+        status: "assigned", driverNotified: false, customerNotified: false, updatedAt: serverTimestamp()
+      };
+      await updateDoc(doc(db, "bookings", b.id), upd);
+      await updateDoc(doc(db, "offers", b.id), { status: "assigned", driverId: d.id, driverName: d.name || "" });
+      await saveOrderCard({ ...fresh, id: b.id, ...upd }, d);
+      closeModal();
+      notifyPanel(b.id);
+    } catch (err) {
+      showMsg($("oMsg"), "Could not assign: " + err.message);
+    }
+  });
+
+  $("oClose").onclick = closeModal;
+  $("oSave").onclick = async () => {
+    const offer = {
+      pickupArea: $("oFrom").value.trim(), dropArea: $("oTo").value.trim(),
+      date: $("oDate").value, time: $("oTime").value, vehicle: $("oVeh").value.trim(),
+      pax: Number($("oPax").value) || 1, payout: Number($("oPay").value) || 0,
+      driverNote: $("oNote").value.trim(), status: "open", driverId: "", driverName: "",
+      requestedBy: live ? (o.requestedBy || []) : [], createdAt: serverTimestamp()
+    };
+    if (!offer.pickupArea || !offer.dropArea || !offer.payout) {
+      return showMsg($("oMsg"), "Pickup area, drop-off area and payout are required.");
+    }
+    try {
+      await setDoc(doc(db, "offers", b.id), offer);
+      await updateDoc(doc(db, "bookings", b.id), { payout: offer.payout, updatedAt: serverTimestamp() });
+      showMsg($("oMsg"), "Offer is live. Share the job card below.", "ok");
+      showCard({ ...offer, id: b.id });
+    } catch (err) {
+      showMsg($("oMsg"), "Could not save offer: " + err.message);
+    }
+  };
+  if (live) $("oStop").onclick = async () => {
+    await updateDoc(doc(db, "offers", b.id), { status: "closed" });
+    closeModal();
+  };
+}
+
+// Resize image to max 1000px and save as JPEG text
+async function shrinkPhoto(file) {
+  const url = URL.createObjectURL(file);
+  const img = await new Promise((ok, fail) => {
+    const i = new Image(); i.onload = () => ok(i); i.onerror = fail; i.src = url;
+  });
+  const scale = Math.min(1, 1000 / Math.max(img.width, img.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(img.width * scale);
+  c.height = Math.round(img.height * scale);
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  URL.revokeObjectURL(url);
+  let q = 0.75, out = c.toDataURL("image/jpeg", q);
+  while (out.length > 300000 && q > 0.3) { q -= 0.1; out = c.toDataURL("image/jpeg", q); }
+  return out;
+}
+
+// ----- Order card for customer -----
+// Public page order.html?c=TOKEN shows only customer-facing details
+const randomToken = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),
+  (n) => "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"[n % 56]).join("");
+const siteBase = () => location.origin + location.pathname.replace(/[^/]*$/, "");
+const orderLink = (token) => siteBase() + "order.html?c=" + token;
+const bookingRef = (b) => b.invoiceNo || "DT-" + b.id.slice(0, 6).toUpperCase();
+
+async function saveOrderCard(b, d) {
+  d = d || users.find((u) => u.id === b.driverId) || {};
+  const token = b.orderToken || randomToken();
+  await setDoc(doc(db, "orderCards", token), {
+    ref: bookingRef(b), customerName: b.name || "", date: b.date || "", time: b.time || "",
+    from: b.from || "", to: b.to || "", pax: b.pax || 1,
+    price: b.price || 0, paid: !!b.paid, payMethod: b.payMethod || "",
+    driverId: d.id || b.driverId || "", driverName: d.name || b.driverName || "", driverPhone: d.phone || "",
+    car: [d.carColor, d.carBrand, d.carModel].filter(Boolean).join(" "), plate: d.plate || "",
+    carPhoto: d.carPhoto || "", status: b.status || "assigned",
+    companyPhone: company.phone, updatedAt: serverTimestamp()
+  });
+  if (!b.orderToken) await updateDoc(doc(db, "bookings", b.id), { orderToken: token });
+  return token;
+}
+
+function driverMessage(b, d) {
+  return "Salam " + (d.name || "") + ", job ini diberikan kepada anda ✅\n\n"
+    + "📅 " + fmtDate(b.date) + (b.time ? ", " + b.time : "") + "\n"
+    + "📍 " + b.from + "\n🏁 " + b.to + "\n"
+    + "👤 " + b.name + " · " + b.phone + " · " + b.pax + " pax\n"
+    + (b.notes ? "📝 " + b.notes + "\n" : "")
+    + "💰 Payout: " + rm(b.payout) + " · Pelanggan bayar: " + rm(b.price) + (b.paid ? " (sudah dibayar)" : "") + "\n\n"
+    + "Butiran penuh & update status:\n" + siteBase() + "portal.html";
+}
+
+function customerMessage(b, d) {
+  return "Deena Trans – Booking Confirmed ✅\n"
+    + "Ref: " + bookingRef(b) + "\n\n"
+    + "Hi " + b.name + ", your driver has been assigned.\n\n"
+    + "📅 " + fmtDate(b.date) + (b.time ? ", " + b.time : "") + "\n"
+    + "📍 " + b.from + " → " + b.to + "\n"
+    + "🚗 " + d.name + " · " + [d.carColor, d.carBrand, d.carModel].filter(Boolean).join(" ") + " · " + (d.plate || "") + "\n"
+    + "📞 Driver: " + (d.phone || "-") + "\n\n"
+    + "View your order card & live status:\n" + orderLink(b.orderToken) + "\n\n"
+    + "Questions? Call " + company.phone;
+}
+
+// Panel to tell driver and customer after a driver is assigned
+async function notifyPanel(id) {
+  const b = { id, ...(await getDoc(doc(db, "bookings", id))).data() };
+  const d = users.find((u) => u.id === b.driverId) || {};
+  if (!b.orderToken) b.orderToken = await saveOrderCard(b, d);
+  const viaEmail = b.source === "email" && b.email;
+  const dMsg = driverMessage(b, d);
+  const cMsg = customerMessage(b, d);
+  const custHref = viaEmail
+    ? "mailto:" + b.email + "?subject=" + encodeURIComponent("Booking Confirmed – " + bookingRef(b)) + "&body=" + encodeURIComponent(cMsg)
+    : waLink(b.phone) + "?text=" + encodeURIComponent(cMsg);
+
+  openModal(`
+    <h3>📣 Notify driver &amp; customer</h3>
+    <p style="color:var(--gr600);margin-bottom:16px">Job ${esc(bookingRef(b))} is assigned to <b>${esc(d.name)}</b>. Send both messages below.</p>
+
+    <div class="card" style="margin-bottom:14px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+        <b>1. Driver (WhatsApp)</b><span id="nD">${b.driverNotified ? '<span class="badge s-completed">✔ Sent</span>' : ""}</span>
+      </div>
+      <textarea readonly style="min-height:150px">${esc(dMsg)}</textarea>
+      <a class="btn sm" style="text-decoration:none;display:inline-block;margin-top:8px" target="_blank" id="nDBtn"
+        href="${waLink(d.phone)}?text=${encodeURIComponent(dMsg)}">💬 Send to driver</a>
+    </div>
+
+    <div class="card" style="margin-bottom:14px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+        <b>2. Customer (${viaEmail ? "Email" : "WhatsApp"})</b><span id="nC">${b.customerNotified ? '<span class="badge s-completed">✔ Sent</span>' : ""}</span>
+      </div>
+      <textarea readonly style="min-height:150px">${esc(cMsg)}</textarea>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+        <a class="btn sm" style="text-decoration:none" target="_blank" id="nCBtn" href="${custHref}">${viaEmail ? "✉️ Email customer" : "💬 Send to customer"}</a>
+        <a class="btn sm light" style="text-decoration:none" target="_blank" href="${orderLink(b.orderToken)}">👁 Preview order card</a>
+      </div>
+    </div>
+    <div class="foot"><button class="btn" id="nDone">Done</button></div>`);
+
+  const tick = (key, el) => async () => {
+    $(el).innerHTML = '<span class="badge s-completed">✔ Sent</span>';
+    await updateDoc(doc(db, "bookings", id), { [key]: true });
+  };
+  $("nDBtn").addEventListener("click", tick("driverNotified", "nD"));
+  $("nCBtn").addEventListener("click", tick("customerNotified", "nC"));
+  $("nDone").onclick = closeModal;
 }
 
 // ----- Invoice -----
@@ -396,6 +679,12 @@ function userForm(u) {
       <div class="field"><label>Registration no. (plate)</label><input id="uPlate" value="${esc(u.plate)}" placeholder="e.g. WXX 1234"></div>
       <div class="field"><label>Colour</label><input id="uColor" value="${esc(u.carColor)}" placeholder="e.g. White"></div>
     </div>
+    <div class="field">
+      <label>Vehicle photo (shown to customer)</label>
+      <input type="file" id="uPhoto" accept="image/*">
+      <img id="uPhotoPrev" src="${u.carPhoto || ""}" alt=""
+        style="margin-top:8px;max-width:100%;max-height:200px;border-radius:8px;${u.carPhoto ? "" : "display:none"}">
+    </div>
     ${isNew ? `
     <div class="row">
       <div class="field"><label>Email (for login) *</label><input type="email" id="uEmail"></div>
@@ -414,6 +703,20 @@ function userForm(u) {
     </div>`);
 
   $("uCancel").onclick = closeModal;
+  // Shrink photo so it fits in the database (about 100KB)
+  let newPhoto = null;
+  $("uPhoto").onchange = async () => {
+    const file = $("uPhoto").files[0];
+    if (!file) return;
+    try {
+      newPhoto = await shrinkPhoto(file);
+      $("uPhotoPrev").src = newPhoto;
+      $("uPhotoPrev").style.display = "block";
+    } catch {
+      showMsg($("uMsg"), "Could not read this photo. Please try another one.");
+    }
+  };
+
   $("uSave").onclick = async () => {
     const data = {
       name: $("uName").value.trim(), phone: $("uPhone").value.trim(),
@@ -421,6 +724,8 @@ function userForm(u) {
       carCategory: $("uCat").value, carBrand: $("uBrand").value.trim(), carModel: $("uModel").value.trim(),
       seats: Number($("uSeats").value) || null, plate: $("uPlate").value.trim().toUpperCase(), carColor: $("uColor").value.trim()
     };
+    if (newPhoto) data.carPhoto = newPhoto;
+    if (isNew && data.role === "driver" && !newPhoto) return showMsg($("uMsg"), "Please add a vehicle photo.");
     if (!data.name) return showMsg($("uMsg"), "Name is required.");
     $("uSave").disabled = true;
     try {
@@ -527,7 +832,23 @@ $("csvBtn").addEventListener("click", () => {
 // DRIVER
 // =====================================================
 function startDriver() {
-  buildTabs([["myjobs", "🚗 My Jobs"]]);
+  buildTabs([["offers", "📢 Job Offers"], ["myjobs", "🚗 My Jobs"]]);
+  // Open offers + offers this driver requested (to show the result)
+  let openList = [], mine = [];
+  const merge = () => {
+    const map = new Map();
+    [...mine, ...openList].forEach((o) => map.set(o.id, o));
+    offers = [...map.values()];
+    renderOffers();
+  };
+  unsubs.push(onSnapshot(query(collection(db, "offers"), where("status", "==", "open")), (s) => {
+    openList = s.docs.map((d) => ({ id: d.id, ...d.data() })); merge();
+  }));
+  unsubs.push(onSnapshot(query(collection(db, "offers"), where("requestedBy", "array-contains", me.uid)), (s) => {
+    mine = s.docs.map((d) => ({ id: d.id, ...d.data() })); merge();
+  }));
+  // Opened from a job card link
+  if (location.hash.startsWith("#offer=")) goTo("offers");
   const q = query(collection(db, "bookings"), where("driverId", "==", me.uid));
   unsubs.push(onSnapshot(q, (s) => {
     bookings = s.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -567,7 +888,8 @@ function renderJobs() {
       <div class="meta">
         👤 ${esc(b.name)} · ${esc(b.pax)} pax<br>
         🚗 ${esc(b.carModel || b.vehicle || "-")} ${b.plate ? "(" + esc(b.plate) + ")" : ""}<br>
-        💵 ${rm(b.price)} · ${b.paid ? '<span class="paid">Paid</span>' : '<span class="unpaid">Collect payment</span>'}
+        💰 Your payout: ${rm(b.payout)}<br>
+        💵 Customer pays: ${rm(b.price)} · ${b.paid ? '<span class="paid">Paid</span>' : '<span class="unpaid">Collect payment</span>'}
         ${b.notes ? `<br>📝 ${esc(b.notes)}` : ""}
       </div>
       <div class="actions">
@@ -588,11 +910,78 @@ $("jobList").addEventListener("click", async (e) => {
       const data = { status: t.dataset.next, updatedAt: serverTimestamp() };
       if (t.dataset.next === "completed") data.completedAt = serverTimestamp();
       await updateDoc(doc(db, "bookings", t.dataset.job), data);
+      const b = bookings.find((x) => x.id === t.dataset.job);
+      if (b?.orderToken) {
+        await updateDoc(doc(db, "orderCards", b.orderToken), { status: t.dataset.next, updatedAt: serverTimestamp() });
+      }
     }
     if (t.dataset.cash) {
       await updateDoc(doc(db, "bookings", t.dataset.cash), { paid: true, payMethod: "Cash", updatedAt: serverTimestamp() });
+      const b = bookings.find((x) => x.id === t.dataset.cash);
+      if (b?.orderToken) {
+        await updateDoc(doc(db, "orderCards", b.orderToken), { paid: true, payMethod: "Cash", updatedAt: serverTimestamp() });
+      }
     }
   } catch (err) {
     alert("Update failed: " + err.message);
+  }
+});
+
+// ----- Driver: job offers -----
+function renderOffers() {
+  const focus = location.hash.startsWith("#offer=") ? location.hash.slice(7) : "";
+  const today = todayStr();
+  // Hide old finished offers
+  const list = offers.filter((o) => o.status === "open" || (o.date || "") >= today)
+    .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  let html = "";
+  if (focus && !list.some((o) => o.id === focus)) {
+    html += `<div class="card empty" style="margin-bottom:14px">This job is no longer open.</div>`;
+  }
+  html += list.length ? `<div class="jobs">` + list.map((o) => {
+    const asked = (o.requestedBy || []).includes(me.uid);
+    let action;
+    if (o.status === "open" && asked) {
+      action = `<span class="badge s-confirmed">⏳ Requested – waiting for admin</span>
+        <button class="btn sm light" data-withdraw="${o.id}">Withdraw</button>`;
+    } else if (o.status === "open") {
+      action = `<button class="btn" data-request="${o.id}">🙋 Request this job</button>`;
+    } else if (o.driverId === me.uid) {
+      action = `<span class="badge s-completed">✅ Approved – see My Jobs</span>`;
+    } else if (o.status === "assigned") {
+      action = `<span class="badge s-cancelled">Given to another driver</span>`;
+    } else {
+      action = `<span class="badge s-cancelled">Offer closed</span>`;
+    }
+    return `
+    <div class="job" style="${o.id === focus ? "outline:3px solid var(--g500)" : ""}">
+      <div class="when">${esc(fmtDate(o.date))} · ${esc(o.time || "--:--")}</div>
+      <div class="route">📍 <b>${esc(o.pickupArea)}</b><br>🏁 <b>${esc(o.dropArea)}</b></div>
+      <div class="meta">
+        🚗 ${esc(o.vehicle || "Any")} · ${esc(o.pax)} pax<br>
+        💰 <b>Payout: ${rm(o.payout)}</b>
+        ${o.driverNote ? `<br>📝 ${esc(o.driverNote)}` : ""}
+      </div>
+      <div class="actions">${action}</div>
+    </div>`;
+  }).join("") + `</div>` : `<div class="card empty">No open jobs right now.</div>`;
+  $("offerList").innerHTML = html;
+}
+
+$("offerList").addEventListener("click", async (e) => {
+  const reqId = e.target.dataset.request;
+  const wdId = e.target.dataset.withdraw;
+  if (!reqId && !wdId) return;
+  e.target.disabled = true;
+  try {
+    if (reqId) {
+      await updateDoc(doc(db, "offers", reqId), { requestedBy: arrayUnion(me.uid) });
+      alert("Request sent. Admin will choose a driver. If you get it, the job will appear in My Jobs.");
+    } else {
+      await updateDoc(doc(db, "offers", wdId), { requestedBy: arrayRemove(me.uid) });
+    }
+  } catch (err) {
+    e.target.disabled = false;
+    alert("Sorry, this job is no longer open.");
   }
 });

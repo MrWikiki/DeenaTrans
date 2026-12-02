@@ -5,8 +5,8 @@ service cloud.firestore {
 
     function signedIn() { return request.auth != null; }
     function profile() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
-    function isAdmin() { return signedIn() && profile().role == 'admin' && profile().active != false; }
-    function isDriver() { return signedIn() && profile().role == 'driver' && profile().active != false; }
+    function isAdmin() { return signedIn() && profile().role == 'admin' && profile().get('active', true) != false; }
+    function isDriver() { return signedIn() && profile().role == 'driver' && profile().get('active', true) != false; }
 
     // Staff profiles: user reads own profile, admin manages all
     match /users/{uid} {
@@ -25,11 +25,43 @@ service cloud.firestore {
       allow read: if isAdmin() || (isDriver() && resource.data.driverId == request.auth.uid);
       allow delete: if isAdmin();
       allow update: if isAdmin() || (
+        // Driver updates progress of own job
         isDriver() &&
         resource.data.driverId == request.auth.uid &&
         request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly(['status', 'paid', 'payMethod', 'updatedAt', 'completedAt']) &&
         request.resource.data.status in ['assigned', 'on_the_way', 'picked_up', 'completed']
+      );
+    }
+
+    // Job offers: masked copy of a booking, no customer details
+    match /offers/{id} {
+      allow read: if isAdmin() || (isDriver() && (
+        resource.data.status == 'open' ||
+        request.auth.uid in resource.data.get('requestedBy', [])));
+      allow create, delete: if isAdmin();
+      // Driver can only add or remove own id in requestedBy. Admin decides who gets the job.
+      allow update: if isAdmin() || (
+        isDriver() &&
+        resource.data.status == 'open' &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['requestedBy']) &&
+        request.resource.data.requestedBy.toSet()
+          .difference(resource.data.get('requestedBy', []).toSet()).hasOnly([request.auth.uid]) &&
+        resource.data.get('requestedBy', []).toSet()
+          .difference(request.resource.data.requestedBy.toSet()).hasOnly([request.auth.uid])
+      );
+    }
+
+    // Customer order card: anyone with the secret link can view one card
+    match /orderCards/{token} {
+      allow get: if true;
+      allow list: if false;
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        isDriver() &&
+        resource.data.driverId == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['status', 'paid', 'payMethod', 'updatedAt'])
       );
     }
 

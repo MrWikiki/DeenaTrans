@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>Your Booking – Deena Trans Services</title>
+  <link rel="icon" type="image/x-icon" href="images/favicon.ico">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root { --g50:#EAF7F0; --g500:#29915F; --g600:#1E7049; --g800:#0B3823;
+      --gr100:#EEF2EF; --gr200:#D4DDD7; --gr400:#8A9E92; --gr600:#4A5C50; --gr800:#1E2B23; }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { font-family:'Plus Jakarta Sans',sans-serif; background:#F3F6F4; color:var(--gr800); font-size:15px; }
+    .wrap { max-width:480px; margin:0 auto; padding:16px 14px 40px; }
+    .head { background:linear-gradient(135deg,var(--g800),var(--g500)); color:#fff; border-radius:18px 18px 0 0; padding:20px; }
+    .head .brand { display:flex; align-items:center; gap:8px; font-weight:700; font-size:14px; opacity:.9; }
+    .head .brand img { width:22px; height:22px; border-radius:4px; }
+    .head h1 { font-size:22px; margin-top:12px; }
+    .head .ref { opacity:.8; font-size:13px; margin-top:2px; }
+    .card { background:#fff; border-radius:0 0 18px 18px; box-shadow:0 6px 24px rgba(30,70,40,.12); overflow:hidden; }
+    .sec { padding:16px 20px; border-bottom:1px solid var(--gr100); }
+    .sec:last-child { border-bottom:none; }
+    .lbl { font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.05em; color:var(--gr400); margin-bottom:8px; }
+    .route { line-height:1.8; }
+    .car-photo { width:100%; display:block; max-height:260px; object-fit:cover; background:var(--gr100); }
+    .driver { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+    .driver .name { font-weight:700; font-size:17px; }
+    .driver .car { color:var(--gr600); font-size:14px; margin-top:2px; }
+    .plate { display:inline-block; margin-top:8px; background:#111; color:#fff; font-weight:700; letter-spacing:.08em; padding:5px 12px; border-radius:6px; font-size:15px; }
+    .btns { display:flex; gap:8px; margin-top:14px; }
+    .btn { flex:1; text-align:center; text-decoration:none; padding:11px; border-radius:10px; font-weight:700; font-size:14px; }
+    .btn.call { background:var(--gr100); color:var(--gr800); }
+    .btn.wa { background:#25D366; color:#fff; }
+    .steps { list-style:none; }
+    .steps li { display:flex; align-items:center; gap:12px; padding:6px 0; color:var(--gr400); }
+    .steps .dot { width:22px; height:22px; border-radius:50%; border:2px solid var(--gr200); flex-shrink:0; display:flex; align-items:center; justify-content:center; font-size:12px; color:#fff; }
+    .steps li.done { color:var(--gr800); }
+    .steps li.done .dot { background:var(--g500); border-color:var(--g500); }
+    .steps li.now { color:var(--g600); font-weight:700; }
+    .steps li.now .dot { border-color:var(--g500); box-shadow:0 0 0 4px var(--g50); }
+    .row { display:flex; justify-content:space-between; padding:3px 0; }
+    .paid { color:var(--g600); font-weight:700; } .unpaid { color:#B7791F; font-weight:700; }
+    .cancel { background:#FDECEA; color:#C0392B; padding:12px 20px; font-weight:700; }
+    .foot { text-align:center; color:var(--gr400); font-size:12px; margin-top:18px; line-height:1.6; }
+    .foot a { color:var(--g600); }
+    .msg { background:#fff; border-radius:18px; padding:40px 24px; text-align:center; color:var(--gr600); box-shadow:0 6px 24px rgba(30,70,40,.12); }
+  </style>
+</head>
+<body>
+<div class="wrap" id="app"><div class="msg">Loading your booking…</div></div>
+
+<script type="module">
+// Customer order card: read-only view of one booking by secret token
+import { firebaseConfig } from "./js/firebase-config.js";
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getFirestore, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const app = document.getElementById("app");
+const token = new URLSearchParams(location.search).get("c");
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmtDate = (d) => d ? new Date(d + "T00:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" }) : "-";
+const digits = (p) => String(p || "").replace(/[^0-9]/g, "").replace(/^0/, "60");
+
+const STEPS = [
+  ["assigned", "Driver assigned"],
+  ["on_the_way", "Driver on the way"],
+  ["picked_up", "Picked up"],
+  ["completed", "Trip completed"]
+];
+
+function notFound() {
+  app.innerHTML = `<div class="msg">We could not find this booking.<br>Please check the link or contact us.</div>`;
+}
+
+if (!token) notFound();
+else {
+  const db = getFirestore(initializeApp(firebaseConfig));
+  onSnapshot(doc(db, "orderCards", token), (snap) => {
+    if (!snap.exists()) return notFound();
+    render(snap.data());
+  }, notFound);
+}
+
+function render(o) {
+  const idx = STEPS.findIndex(([k]) => k === o.status);
+  const cancelled = o.status === "cancelled";
+  document.title = "Booking " + o.ref + " – Deena Trans";
+
+  app.innerHTML = `
+    <div class="head">
+      <div class="brand"><img src="images/favicon.ico" alt="">Deena Trans Services</div>
+      <h1>${cancelled ? "Booking Cancelled" : "Booking Confirmed ✅"}</h1>
+      <div class="ref">Ref: ${esc(o.ref)}${o.customerName ? " · " + esc(o.customerName) : ""}</div>
+    </div>
+    <div class="card">
+      ${cancelled ? `<div class="cancel">This booking has been cancelled. Please contact us if this is a mistake.</div>` : ""}
+
+      <div class="sec">
+        <div class="lbl">Trip</div>
+        <div style="font-weight:700;margin-bottom:6px">📅 ${esc(fmtDate(o.date))}${o.time ? " · " + esc(o.time) : ""}</div>
+        <div class="route">📍 ${esc(o.from)}<br>🏁 ${esc(o.to)}<br>👥 ${esc(o.pax)} passenger(s)</div>
+      </div>
+
+      ${o.carPhoto ? `<img class="car-photo" src="${o.carPhoto}" alt="Your vehicle">` : ""}
+
+      <div class="sec">
+        <div class="lbl">Your driver</div>
+        <div class="driver">
+          <div>
+            <div class="name">${esc(o.driverName)}</div>
+            <div class="car">${esc(o.car)}</div>
+            ${o.plate ? `<span class="plate">${esc(o.plate)}</span>` : ""}
+          </div>
+        </div>
+        ${o.driverPhone ? `<div class="btns">
+          <a class="btn call" href="tel:${esc(o.driverPhone)}">📞 Call</a>
+          <a class="btn wa" target="_blank" href="https://wa.me/${digits(o.driverPhone)}">💬 WhatsApp</a>
+        </div>` : ""}
+      </div>
+
+      ${cancelled ? "" : `<div class="sec">
+        <div class="lbl">Status</div>
+        <ul class="steps">${STEPS.map(([k, label], i) => `
+          <li class="${i < idx || o.status === "completed" ? "done" : i === idx ? "now done" : ""}">
+            <span class="dot">${i <= idx ? "✓" : ""}</span>${label}</li>`).join("")}
+        </ul>
+      </div>`}
+
+      <div class="sec">
+        <div class="lbl">Payment</div>
+        <div class="row"><span>Total</span><b>RM ${Number(o.price || 0).toFixed(2)}</b></div>
+        <div class="row"><span>Status</span>
+          <span class="${o.paid ? "paid" : "unpaid"}">${o.paid ? "Paid" + (o.payMethod ? " · " + esc(o.payMethod) : "") : "Pay to driver / transfer"}</span></div>
+      </div>
+    </div>
+    <div class="foot">
+      Need help? Call <a href="tel:${esc(o.companyPhone)}">${esc(o.companyPhone)}</a><br>
+      This page updates automatically.
+    </div>`;
+}
+</script>
+</body>
+</html>

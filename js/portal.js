@@ -434,7 +434,14 @@ function userForm(u) {
         // Use a second app so the admin stays logged in
         const tmpApp = initializeApp(firebaseConfig, "tmp-" + Date.now());
         const tmpAuth = getAuth(tmpApp);
-        const cred = await createUserWithEmailAndPassword(tmpAuth, email, pass);
+        let cred;
+        try {
+          cred = await createUserWithEmailAndPassword(tmpAuth, email, pass);
+        } catch (err) {
+          // Login account may already exist from an earlier failed save
+          if (err.code !== "auth/email-already-in-use") throw err;
+          cred = await signInWithEmailAndPassword(tmpAuth, email, pass);
+        }
         await signOut(tmpAuth);
         await setDoc(doc(db, "users", cred.user.uid), { ...data, email, createdAt: serverTimestamp() });
       } else {

@@ -1,5 +1,6 @@
 // Staff portal: login, bookings, drivers, invoices, reports
 import { firebaseConfig, company, isConfigured } from "./firebase-config.js";
+import { splitOf, holderOf, debtOf, missingOf, sum } from "./money.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -16,12 +17,14 @@ const {
 } = await import(FB + "firebase-auth.js");
 const {
   getFirestore, collection, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, arrayUnion, arrayRemove,
-  onSnapshot, query, where, serverTimestamp, runTransaction
+  onSnapshot, query, where, serverTimestamp, runTransaction, writeBatch
 } = await import(FB + "firebase-firestore.js");
+const { getFunctions, httpsCallable } = await import(FB + "firebase-functions.js");
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
+const functions = getFunctions(app, "asia-southeast1");
 
 // ---------- Shared data ----------
 const STATUS = {
@@ -49,6 +52,8 @@ const fmtDate = (d) => d ? new Date(d + "T00:00").toLocaleDateString("en-GB", { 
 const waLink = (phone) => "https://wa.me/" + String(phone || "").replace(/[^0-9]/g, "").replace(/^0/, "60");
 const byDateDesc = (a, b) => (b.date + b.time).localeCompare(a.date + a.time);
 const carLabel = (d) => [d.carBrand, d.carModel].filter(Boolean).join(" ") + (d.plate ? " (" + d.plate + ")" : "");
+// Luggage text, empty for old bookings without luggage
+const bagText = (b) => b.bagsM == null && b.bagsL == null ? "" : ` · ${Number(b.bagsM) || 0}M + ${Number(b.bagsL) || 0}L bags`;
 const drivers = () => users.filter((u) => u.role === "driver" && u.active !== false);
 
 function showMsg(el, text, type = "err") {
@@ -104,6 +109,28 @@ $("forgotBtn").addEventListener("click", async () => {
 });
 
 $("logoutBtn").addEventListener("click", () => signOut(auth));
+$("changeLogout").addEventListener("click", () => signOut(auth));
+
+// Driver sets own password after an admin reset
+$("changeForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const pass = $("newPass").value;
+  if (pass !== $("newPass2").value) return showMsg($("changeMsg"), "The two passwords are not the same.");
+  $("changeBtn").disabled = true;
+  showMsg($("changeMsg"), "");
+  try {
+    const email = auth.currentUser.email;
+    await httpsCallable(functions, "setOwnPassword")({ password: pass });
+    // Old login is no longer valid, so log in again
+    await signOut(auth);
+    $("changeForm").reset();
+    await signInWithEmailAndPassword(auth, email, pass);
+  } catch (err) {
+    // Show the error on the screen the user is looking at
+    showMsg($(auth.currentUser ? "changeMsg" : "loginMsg"), err.message);
+  }
+  $("changeBtn").disabled = false;
+});
 
 onAuthStateChanged(auth, async (user) => {
   unsubs.forEach((u) => u());
@@ -111,7 +138,9 @@ onAuthStateChanged(auth, async (user) => {
   me = null;
 
   if (!user) {
+    closeModal();
     $("appView").classList.add("hidden");
+    $("changeView").classList.add("hidden");
     $("loginView").classList.remove("hidden");
     return;
   }
@@ -127,6 +156,10 @@ onAuthStateChanged(auth, async (user) => {
 
   me = { uid: user.uid, ...profile };
   $("loginView").classList.add("hidden");
+  if (me.role === "driver" && me.mustChangePassword === true) {
+    $("changeView").classList.remove("hidden");
+    return;
+  }
   $("appView").classList.remove("hidden");
   $("whoAmI").textContent = `${me.name || user.email} · ${me.role === "admin" ? "Admin" : "Driver"}`;
 
@@ -193,7 +226,7 @@ function renderBookings() {
       <td><b>${esc(fmtDate(b.date))}</b><div class="small">${esc(b.time || "")}</div></td>
       <td>${esc(b.name)}<div class="small">${esc(b.phone)}</div></td>
       <td>${esc(b.from)}<div class="small">→ ${esc(b.to)}</div></td>
-      <td>${esc(b.vehicle || "-")}<div class="small">${esc(b.plate || "")} · ${esc(b.pax || "")} pax</div></td>
+      <td>${esc(b.vehicle || "-")}<div class="small">${esc(b.plate || "")} · ${esc(b.pax || "")} pax${bagText(b)}</div></td>
       <td>${esc(b.driverName || "-")}</td>
       <td>${rm(b.price)}<div class="small ${b.paid ? "paid" : "unpaid"}">${b.paid ? "Paid" : "Unpaid"}</div></td>
       <td>${badge(b.status)}${openOffer(b.id) ? `<div style="margin-top:4px"><span class="badge s-confirmed">📢 Offered · ${requestsFor(b.id).length} request(s)</span></div>` : ""}</td>
@@ -213,6 +246,8 @@ function bookingForm(b) {
   b = b || { status: "confirmed", pax: 1, price: 0, paid: false, date: todayStr() };
   const drvOpts = `<option value="">-- Not assigned --</option>` + drivers().map((d) =>
     `<option value="${d.id}" ${d.id === b.driverId ? "selected" : ""}>${esc(d.name)} – ${esc(carLabel(d))}</option>`).join("");
+  const split = splitOf(b);
+  const holder = holderOf(b);
   const stOpts = Object.entries(STATUS).map(([k, v]) =>
     `<option value="${k}" ${k === b.status ? "selected" : ""}>${v}</option>`).join("");
 
@@ -236,13 +271,18 @@ function bookingForm(b) {
       <div class="field"><label>Passengers</label><input type="number" min="1" id="fPax" value="${esc(b.pax)}"></div>
     </div>
     <div class="row">
+      <div class="field"><label>Medium luggage</label><input type="number" min="0" id="fBagsM" value="${esc(b.bagsM ?? "")}"></div>
+      <div class="field"><label>Large luggage</label><input type="number" min="0" id="fBagsL" value="${esc(b.bagsL ?? "")}"></div>
+    </div>
+    <div class="row">
       <div class="field"><label>Assign driver</label><select id="fDriver">${drvOpts}</select></div>
       <div class="field"><label>Driver's car</label><input id="fCarInfo" disabled value="${esc(b.carModel ? b.carModel + " (" + b.plate + ")" : "-")}"></div>
     </div>
     <div class="row">
-      <div class="field"><label>Customer price (RM)</label><input type="number" step="0.01" min="0" id="fPrice" value="${esc(b.price)}"></div>
-      <div class="field"><label>Driver payout (RM)</label><input type="number" step="0.01" min="0" id="fPayout" value="${esc(b.payout || 0)}"></div>
+      <div class="field"><label>Customer fare (RM)</label><input type="number" step="0.01" min="0" id="fPrice" value="${esc(b.price)}"></div>
+      <div class="field"><label>Deena commission (RM)</label><input type="number" step="0.01" min="0" id="fComm" value="${split ? split.deena : ""}"></div>
     </div>
+    <div class="msg ok" id="fShare"></div>
     <div class="field"><label>Status</label><select id="fStatus">${stOpts}</select></div>
     <div class="row">
       <div class="field"><label>Payment</label>
@@ -250,6 +290,14 @@ function bookingForm(b) {
       <div class="field"><label>Payment method</label>
         <select id="fMethod">${["", "Cash", "Bank transfer", "DuitNow", "TNG"].map((m) =>
           `<option ${m === (b.payMethod || "") ? "selected" : ""}>${m}</option>`).join("")}</select></div>
+    </div>
+    <div class="row">
+      <div class="field"><label>Who received the money?</label><select id="fPaidTo">
+        <option value="">-- Not set --</option>
+        <option value="driver" ${holder === "driver" ? "selected" : ""}>Driver</option>
+        <option value="deena" ${holder === "deena" ? "selected" : ""}>Deena</option></select></div>
+      <div class="field"><label>Settlement with driver</label><select id="fSettled">
+        <option value="0">Not settled</option><option value="1" ${b.settled ? "selected" : ""}>Settled</option></select></div>
     </div>
     <div class="field"><label>Notes</label><textarea id="fNotes">${esc(b.notes)}</textarea></div>
     <div class="foot">
@@ -264,6 +312,36 @@ function bookingForm(b) {
 
   $("fCancel").onclick = closeModal;
 
+  // Driver share = fare - commission. Returns null when commission is empty
+  const readShare = () => {
+    if ($("fComm").value === "") return null;
+    return Math.round((Number($("fPrice").value) - Number($("fComm").value)) * 100) / 100;
+  };
+  const showShare = () => {
+    const share = readShare();
+    const fare = Number($("fPrice").value) || 0;
+    const bad = share !== null && (share < 0 || Number($("fComm").value) < 0);
+    const who = $("fPaidTo").value;
+    $("fShare").className = "msg " + (bad ? "err" : "ok");
+    $("fShare").textContent = bad ? "Commission must be between 0 and the fare."
+      : share === null ? (b.payout && !split ? `Driver payout from job offer: ${rm(b.payout)}. Fill in the fare.` : "Fill in the commission to see the driver share.")
+      : `Driver share: ${rm(share)}` + (who === "driver" ? ` · Driver pays Deena ${rm(fare - share)}` : who === "deena" ? ` · Deena pays driver ${rm(share)}` : "");
+  };
+  let commTouched = !!split;
+  $("fComm").oninput = () => { commTouched = true; showShare(); };
+  $("fPrice").oninput = () => {
+    // Payout was set in the job offer, so work out the commission
+    const fare = Number($("fPrice").value) || 0;
+    if (!commTouched && b.payout) $("fComm").value = fare >= b.payout ? Math.round((fare - b.payout) * 100) / 100 : "";
+    showShare();
+  };
+  $("fPaidTo").onchange = showShare;
+  $("fMethod").onchange = () => {
+    if ($("fMethod").value === "Cash" && !$("fPaidTo").value) $("fPaidTo").value = "driver";
+    showShare();
+  };
+  showShare();
+
   // Picking a driver moves status to "assigned"
   $("fDriver").onchange = () => {
     const d = users.find((u) => u.id === $("fDriver").value);
@@ -273,6 +351,9 @@ function bookingForm(b) {
 
   $("fSave").onclick = async () => {
     const drv = users.find((u) => u.id === $("fDriver").value);
+    const share = readShare();
+    const paid = $("fPaid").value === "1";
+    const bags = (id) => $(id).value === "" ? null : Math.max(0, Number($(id).value) || 0);
     const data = {
       name: $("fName").value.trim(), phone: $("fPhone").value.trim(),
       from: $("fFrom").value.trim(), to: $("fTo").value.trim(),
@@ -280,12 +361,28 @@ function bookingForm(b) {
       vehicle: $("fVehicle").value.trim(), pax: Number($("fPax").value) || 1,
       driverId: drv?.id || "", driverName: drv?.name || "",
       plate: drv?.plate || "", carModel: drv ? [drv.carColor, drv.carBrand, drv.carModel].filter(Boolean).join(" ") : "",
-      price: Number($("fPrice").value) || 0, payout: Number($("fPayout").value) || 0, status: $("fStatus").value,
-      paid: $("fPaid").value === "1", payMethod: $("fMethod").value,
+      price: Number($("fPrice").value) || 0, status: $("fStatus").value,
+      bagsM: bags("fBagsM"), bagsL: bags("fBagsL"),
+      // Keep the payout from the job offer until the commission is filled in
+      payout: share ?? (split ? 0 : b.payout || 0), splitSet: share !== null,
+      paid, payMethod: $("fMethod").value, paidTo: paid ? $("fPaidTo").value : "",
+      settled: paid && $("fSettled").value === "1",
       notes: $("fNotes").value.trim(), updatedAt: serverTimestamp()
     };
     if (!data.name || !data.phone || !data.from || !data.to || !data.date) {
       return showMsg($("fMsg"), "Please fill in all fields marked *.");
+    }
+    if (share !== null && (data.price <= 0 || share < 0 || share > data.price)) {
+      return showMsg($("fMsg"), "Check the fare and commission. Commission must be between 0 and the fare.");
+    }
+    if (paid && !data.paidTo) return showMsg($("fMsg"), "Please choose who received the money.");
+    if (data.settled && (share === null || !data.driverId)) {
+      return showMsg($("fMsg"), "Fill in the commission and driver before you mark it as settled.");
+    }
+    // Amount changed after it was settled, so it must be settled again
+    if (b.settled && data.settled && (data.price !== b.price || data.payout !== b.payout || data.paidTo !== holder || data.driverId !== b.driverId)) {
+      if (!confirm("This job was already settled. The change will mark it as NOT settled. Continue?")) return;
+      data.settled = false;
     }
     if (data.status === "completed" && b.status !== "completed") data.completedAt = serverTimestamp();
     try {
@@ -323,7 +420,9 @@ function bookingForm(b) {
     if ($("fOffer")) $("fOffer").onclick = () => {
       // Use values on screen, so admin does not need to save first
       b = { ...b, date: $("fDate").value, time: $("fTime").value, vehicle: $("fVehicle").value.trim(),
-        pax: Number($("fPax").value) || 1, payout: Number($("fPayout").value) || 0 };
+        pax: Number($("fPax").value) || 1, bagsM: $("fBagsM").value === "" ? null : Number($("fBagsM").value),
+        bagsL: $("fBagsL").value === "" ? null : Number($("fBagsL").value),
+        price: Number($("fPrice").value) || 0, payout: Math.max(0, readShare() ?? (b.payout || 0)) };
       offerForm(b);
     };
   }
@@ -337,7 +436,7 @@ function offerText(o) {
   return "🚖 JOB OFFER – Deena Trans\n\n"
     + "📅 " + fmtDate(o.date) + (o.time ? ", " + o.time : "") + "\n"
     + "📍 " + o.pickupArea + " → " + o.dropArea + "\n"
-    + "🚗 " + (o.vehicle || "Any") + " · " + o.pax + " pax\n"
+    + "🚗 " + (o.vehicle || "Any") + " · " + o.pax + " pax" + bagText(o) + "\n"
     + "💰 Payout: " + rm(o.payout) + "\n"
     + (o.driverNote ? "📝 " + o.driverNote + "\n" : "")
     + "\nInterested? Tap to request this job:\n" + offerLink(o.id);
@@ -347,7 +446,7 @@ function offerForm(b) {
   const o = offers.find((x) => x.id === b.id);
   const live = o && o.status === "open";
   const v = live ? o : { pickupArea: b.from, dropArea: b.to, date: b.date, time: b.time,
-    vehicle: b.vehicle, pax: b.pax, payout: b.payout, driverNote: "" };
+    vehicle: b.vehicle, pax: b.pax, bagsM: b.bagsM, bagsL: b.bagsL, payout: b.payout, driverNote: "" };
 
   openModal(`
     <h3>📢 Offer job to drivers</h3>
@@ -367,7 +466,7 @@ function offerForm(b) {
       <div class="field"><label>Passengers</label><input type="number" min="1" id="oPax" value="${esc(v.pax)}"></div>
     </div>
     <div class="row">
-      <div class="field"><label>Driver payout (RM) *</label><input type="number" step="0.01" min="0" id="oPay" value="${esc(v.payout || "")}"></div>
+      <div class="field"><label>Driver share (RM) *${b.price ? " · fare " + rm(b.price) : ""}</label><input type="number" step="0.01" min="0" id="oPay" value="${esc(v.payout || "")}"></div>
       <div class="field"><label>Note for driver</label><input id="oNote" value="${esc(v.driverNote)}" placeholder="e.g. 2 big luggage"></div>
     </div>
     <div id="oApplicants"></div>
@@ -449,15 +548,17 @@ function offerForm(b) {
       pickupArea: $("oFrom").value.trim(), dropArea: $("oTo").value.trim(),
       date: $("oDate").value, time: $("oTime").value, vehicle: $("oVeh").value.trim(),
       pax: Number($("oPax").value) || 1, payout: Number($("oPay").value) || 0,
+      bagsM: b.bagsM ?? null, bagsL: b.bagsL ?? null,
       driverNote: $("oNote").value.trim(), status: "open", driverId: "", driverName: "",
       requestedBy: live ? (o.requestedBy || []) : [], createdAt: serverTimestamp()
     };
     if (!offer.pickupArea || !offer.dropArea || !offer.payout) {
-      return showMsg($("oMsg"), "Pickup area, drop-off area and payout are required.");
+      return showMsg($("oMsg"), "Pickup area, drop-off area and driver share are required.");
     }
+    if (b.price && offer.payout > b.price) return showMsg($("oMsg"), "Driver share cannot be more than the fare.");
     try {
       await setDoc(doc(db, "offers", b.id), offer);
-      await updateDoc(doc(db, "bookings", b.id), { payout: offer.payout, updatedAt: serverTimestamp() });
+      await updateDoc(doc(db, "bookings", b.id), { payout: offer.payout, price: b.price || 0, updatedAt: serverTimestamp() });
       showMsg($("oMsg"), "Offer is live. Share the job card below.", "ok");
       showCard({ ...offer, id: b.id });
     } catch (err) {
@@ -515,9 +616,9 @@ function driverMessage(b, d) {
   return "Salam " + (d.name || "") + ", job ini diberikan kepada anda ✅\n\n"
     + "📅 " + fmtDate(b.date) + (b.time ? ", " + b.time : "") + "\n"
     + "📍 " + b.from + "\n🏁 " + b.to + "\n"
-    + "👤 " + b.name + " · " + b.phone + " · " + b.pax + " pax\n"
+    + "👤 " + b.name + " · " + b.phone + " · " + b.pax + " pax" + bagText(b) + "\n"
     + (b.notes ? "📝 " + b.notes + "\n" : "")
-    + "💰 Payout: " + rm(b.payout) + " · Pelanggan bayar: " + rm(b.price) + (b.paid ? " (sudah dibayar)" : "") + "\n\n"
+    + "💰 Bahagian anda: " + rm(b.payout) + " · Pelanggan bayar: " + rm(b.price) + (b.paid ? " (sudah dibayar)" : "") + "\n\n"
     + "Butiran penuh & update status:\n" + siteBase() + "portal.html";
 }
 
@@ -698,11 +799,13 @@ function userForm(u) {
         <option value="1">Active</option><option value="0" ${u.active === false ? "selected" : ""}>Inactive (cannot log in)</option></select></div>
     </div>
     <div class="foot">
+      ${!isNew && u.role === "driver" ? `<button class="btn light left" id="uReset">🔑 Reset password</button>` : ""}
       <button class="btn light" id="uCancel">Close</button>
       <button class="btn" id="uSave">Save</button>
     </div>`);
 
   $("uCancel").onclick = closeModal;
+  if ($("uReset")) $("uReset").onclick = () => resetPassword(u);
   // Shrink photo so it fits in the database (about 100KB)
   let newPhoto = null;
   $("uPhoto").onchange = async () => {
@@ -760,8 +863,46 @@ function userForm(u) {
   };
 }
 
+// Give a driver a temporary password. It is shown only once.
+async function resetPassword(u) {
+  if (!confirm(`Reset password for ${u.name}? The old password will stop working.`)) return;
+  $("uReset").disabled = true;
+  try {
+    const res = await httpsCallable(functions, "resetDriverPassword")({ uid: u.id });
+    const text = "Deena Trans Portal\n\nYour temporary password: " + res.data.password
+      + "\nLogin: " + location.origin + location.pathname
+      + "\n\nYou must set your own password after login.";
+    openModal(`
+      <h3>🔑 Temporary password</h3>
+      <div class="msg ok">Copy this now. It will not be shown again.</div>
+      <p>${esc(u.name)} · ${esc(u.email)}</p>
+      <p id="tmpPass" style="font:700 24px monospace;margin:14px 0">${esc(res.data.password)}</p>
+      <div class="foot">
+        <button class="btn light" id="pCopy">📋 Copy</button>
+        ${u.phone ? `<a class="btn" style="text-decoration:none" target="_blank"
+          href="${waLink(u.phone)}?text=${encodeURIComponent(text)}">💬 Send by WhatsApp</a>` : ""}
+        <button class="btn light" id="pClose">Close</button>
+      </div>`);
+    $("pClose").onclick = closeModal;
+    $("pCopy").onclick = async () => {
+      try { await navigator.clipboard.writeText(res.data.password); $("pCopy").textContent = "✔ Copied"; }
+      catch { alert("Please copy the password by hand."); }
+    };
+  } catch (err) {
+    if ($("uReset")) $("uReset").disabled = false;
+    if ($("uMsg")) showMsg($("uMsg"), "Reset failed: " + err.message);
+  }
+}
+
 // ----- Reports -----
-$("repYear").addEventListener("change", renderReports);
+const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(2026, i, 1).toLocaleString("en", { month: "short" }));
+$("repMonth").innerHTML = `<option value="">All months</option>` +
+  MONTHS.map((m, i) => `<option value="${String(i + 1).padStart(2, "0")}">${m}</option>`).join("");
+["repYear", "repMonth"].forEach((id) => $(id).addEventListener("change", renderReports));
+
+// Start of the date for the selected year and month
+const repPeriod = () => $("repYear").value + ($("repMonth").value ? "-" + $("repMonth").value : "");
+const driverKey = (b) => b.driverId || "none";
 
 function renderReports() {
   if (me?.role !== "admin") return;
@@ -771,56 +912,106 @@ function renderReports() {
   if (!years.includes(thisYear)) years.push(thisYear);
   years.sort().reverse();
   const picked = $("repYear").value || thisYear;
-  $("repYear").innerHTML = years.map((y) => `<option ${y === picked ? "selected" : ""}>${y}</option>`).join("");
+  $("repYear").innerHTML = years.map((y) => `<option ${y === picked ? "selected" : ""}>${esc(y)}</option>`).join("");
 
-  const inYear = bookings.filter((b) => (b.date || "").startsWith(picked));
-  const done = inYear.filter((b) => b.status === "completed");
-  const revenue = done.reduce((s, b) => s + (Number(b.price) || 0), 0);
-  const unpaid = done.filter((b) => !b.paid).reduce((s, b) => s + (Number(b.price) || 0), 0);
-  const pending = inYear.filter((b) => !["completed", "cancelled"].includes(b.status)).length;
+  const inPeriod = bookings.filter((b) => (b.date || "").startsWith(repPeriod()));
+  const done = inPeriod.filter((b) => b.status === "completed");
+  const counted = done.filter((b) => b.paid && splitOf(b));
+  const unpaid = done.filter((b) => !b.paid);
+  const debts = bookings.filter(debtOf);
 
   $("repStats").innerHTML = [
-    ["Total bookings", inYear.length],
+    ["Total fares", rm(sum(counted, (b) => splitOf(b).fare))],
+    ["Drivers' share", rm(sum(counted, (b) => splitOf(b).driver))],
+    ["Deena commission", rm(sum(counted, (b) => splitOf(b).deena))],
     ["Completed jobs", done.length],
-    ["Revenue (completed)", rm(revenue)],
-    ["Unpaid amount", rm(unpaid)],
-    ["Open bookings", pending]
+    ["Not paid yet", `${rm(sum(unpaid, (b) => b.price))} (${unpaid.length})`],
+    ["Open bookings", inPeriod.filter((b) => !["completed", "cancelled"].includes(b.status)).length],
+    ["Drivers must pay Deena (all dates)", rm(sum(debts, (b) => debtOf(b).toDeena))],
+    ["Deena must pay drivers (all dates)", rm(sum(debts, (b) => debtOf(b).toDriver))]
   ].map(([l, v]) => `<div class="stat"><div class="lbl">${l}</div><div class="val">${v}</div></div>`).join("");
 
-  // Revenue per month
-  const months = Array.from({ length: 12 }, (_, i) => {
-    const key = picked + "-" + String(i + 1).padStart(2, "0");
-    const list = done.filter((b) => b.date.startsWith(key));
-    return { label: new Date(key + "-01").toLocaleString("en", { month: "short" }), jobs: list.length,
-      total: list.reduce((s, b) => s + (Number(b.price) || 0), 0) };
+  // Completed jobs that need more information
+  const missing = done.filter(missingOf);
+  $("repMissing").innerHTML = missing.length ? `
+    <div class="card" style="margin-bottom:18px">
+      <h3 style="margin-bottom:6px">⚠ Please complete ${missing.length} job(s)</h3>
+      <p class="small" style="margin-bottom:10px">Jobs without a fare or commission are not in the totals.</p>
+      <div class="table-wrap"><table><tbody>${missing.map((b) => `
+        <tr><td>${esc(fmtDate(b.date))}</td><td>${esc(b.name)}</td><td>${esc(b.driverName || "-")}</td><td>${rm(b.price)}</td>
+          <td>${missingOf(b)}</td><td><button class="btn sm light" data-open="${b.id}">Open</button></td></tr>`).join("")}
+      </tbody></table></div>
+    </div>` : "";
+
+  // One row per driver, also drivers with old money to settle
+  const keys = [...new Set([...counted, ...debts].map(driverKey))];
+  const rows = keys.map((key) => {
+    const mine = counted.filter((b) => driverKey(b) === key);
+    const owed = debts.filter((b) => driverKey(b) === key);
+    const any = mine[0] || owed[0];
+    return {
+      key, name: users.find((u) => u.id === key)?.name || any.driverName || "Not assigned", jobs: mine.length,
+      fare: sum(mine, (b) => splitOf(b).fare), driver: sum(mine, (b) => splitOf(b).driver), deena: sum(mine, (b) => splitOf(b).deena),
+      count: owed.length, net: sum(owed, (b) => debtOf(b).toDriver - debtOf(b).toDeena)
+    };
+  }).sort((a, b) => b.deena - a.deena);
+  $("repDrivers").innerHTML = rows.length ? rows.map((r) => `
+    <tr><td><b>${esc(r.name)}</b></td><td>${r.jobs}</td><td>${rm(r.fare)}</td><td>${rm(r.driver)}</td><td><b>${rm(r.deena)}</b></td>
+      <td>${r.count ? `${netText(r.net)}<div class="small">${r.count} job(s)</div>` : "Settled"}</td>
+      <td>${r.count ? `<button class="btn sm light" data-settle="${esc(r.key)}">Mark settled</button>` : ""}</td></tr>`).join("")
+    : `<tr><td colspan="7" class="empty">No completed and paid jobs in this period.</td></tr>`;
+
+  // Commission per month of the selected year
+  const yearJobs = bookings.filter((b) => (b.date || "").startsWith(picked) && b.status === "completed" && b.paid && splitOf(b));
+  const months = MONTHS.map((label, i) => {
+    const list = yearJobs.filter((b) => b.date.startsWith(picked + "-" + String(i + 1).padStart(2, "0")));
+    return { label, jobs: list.length, total: sum(list, (b) => splitOf(b).deena) };
   });
   const max = Math.max(1, ...months.map((m) => m.total));
   $("repMonths").innerHTML = months.map((m) => `
-    <div class="bar-row"><span>${m.label} <span class="small" style="color:var(--gr400)">(${m.jobs})</span></span>
+    <div class="bar-row"><span>${m.label} <span class="small">(${m.jobs})</span></span>
       <div class="bar-track"><div class="bar-fill" style="width:${(m.total / max) * 100}%"></div></div>
       <span style="text-align:right">${rm(m.total)}</span></div>`).join("");
-
-  // Jobs per driver
-  const perDriver = {};
-  done.forEach((b) => {
-    const k = b.driverName || "Not assigned";
-    perDriver[k] = perDriver[k] || { jobs: 0, total: 0 };
-    perDriver[k].jobs++;
-    perDriver[k].total += Number(b.price) || 0;
-  });
-  const rows = Object.entries(perDriver).sort((a, b) => b[1].total - a[1].total);
-  $("repDrivers").innerHTML = rows.length ? rows.map(([n, r]) =>
-    `<tr><td>${esc(n)}</td><td>${r.jobs}</td><td>${rm(r.total)}</td></tr>`).join("")
-    : `<tr><td colspan="3" class="empty">No completed jobs this year.</td></tr>`;
 }
+
+const netText = (net) => net > 0 ? "Deena pays " + rm(net) : net < 0 ? "Driver pays " + rm(-net) : "Balanced, " + rm(0);
+
+$("repMissing").addEventListener("click", (e) => {
+  const id = e.target.dataset.open;
+  if (id) bookingForm(bookings.find((b) => b.id === id));
+});
+
+// Mark all money of one driver as settled
+$("repDrivers").addEventListener("click", async (e) => {
+  const key = e.target.dataset.settle;
+  if (!key) return;
+  const list = bookings.filter((b) => debtOf(b) && driverKey(b) === key);
+  const net = sum(list, (b) => debtOf(b).toDriver - debtOf(b).toDeena);
+  if (!confirm(`${list[0].driverName}: ${netText(net)} for ${list.length} job(s).\n\nHas this been paid? Mark as settled?`)) return;
+  e.target.disabled = true;
+  try {
+    // A batch can hold 500 writes
+    for (let i = 0; i < list.length; i += 400) {
+      const batch = writeBatch(db);
+      list.slice(i, i + 400).forEach((b) => batch.update(doc(db, "bookings", b.id), { settled: true, settledAt: serverTimestamp() }));
+      await batch.commit();
+    }
+  } catch (err) {
+    e.target.disabled = false;
+    alert("Could not save: " + err.message);
+  }
+});
 
 // Export bookings of selected year as CSV (opens in Excel)
 $("csvBtn").addEventListener("click", () => {
-  const y = $("repYear").value;
-  const cols = ["invoiceNo", "date", "time", "name", "phone", "from", "to", "vehicle", "plate", "pax", "driverName", "price", "paid", "payMethod", "status", "notes"];
+  const y = repPeriod();
+  const cols = ["invoiceNo", "date", "time", "name", "phone", "from", "to", "vehicle", "plate", "pax", "bagsM", "bagsL", "driverName", "price", "payout", "commission", "paid", "payMethod", "paidTo", "settled", "status", "notes"];
   const cell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
   const lines = [cols.join(",")].concat(
-    bookings.filter((b) => (b.date || "").startsWith(y)).map((b) => cols.map((c) => cell(b[c])).join(",")));
+    bookings.filter((b) => (b.date || "").startsWith(y)).map((b) => {
+      const row = { ...b, commission: splitOf(b)?.deena, paidTo: b.paid ? holderOf(b) : "" };
+      return cols.map((c) => cell(row[c])).join(",");
+    }));
   const blob = new Blob(["﻿" + lines.join("\n")], { type: "text/csv" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
@@ -832,7 +1023,7 @@ $("csvBtn").addEventListener("click", () => {
 // DRIVER
 // =====================================================
 function startDriver() {
-  buildTabs([["offers", "📢 Job Offers"], ["myjobs", "🚗 My Jobs"]]);
+  buildTabs([["offers", "📢 Job Offers"], ["myjobs", "🚗 My Jobs"], ["earnings", "💰 Earnings"]]);
   // Open offers + offers this driver requested (to show the result)
   let openList = [], mine = [];
   const merge = () => {
@@ -852,7 +1043,7 @@ function startDriver() {
   const q = query(collection(db, "bookings"), where("driverId", "==", me.uid));
   unsubs.push(onSnapshot(q, (s) => {
     bookings = s.docs.map((d) => ({ id: d.id, ...d.data() }));
-    renderJobs();
+    renderJobs(); renderEarnings();
   }));
 }
 
@@ -886,10 +1077,10 @@ function renderJobs() {
       </div>
       <div class="route">📍 <b>${esc(b.from)}</b><br>🏁 <b>${esc(b.to)}</b></div>
       <div class="meta">
-        👤 ${esc(b.name)} · ${esc(b.pax)} pax<br>
+        👤 ${esc(b.name)} · ${esc(b.pax)} pax${bagText(b)}<br>
         🚗 ${esc(b.carModel || b.vehicle || "-")} ${b.plate ? "(" + esc(b.plate) + ")" : ""}<br>
-        💰 Your payout: ${rm(b.payout)}<br>
-        💵 Customer pays: ${rm(b.price)} · ${b.paid ? '<span class="paid">Paid</span>' : '<span class="unpaid">Collect payment</span>'}
+        💰 My share: ${rm(b.payout)}<br>
+        💵 Full fare: ${rm(b.price)} · ${b.paid ? '<span class="paid">Paid</span>' : '<span class="unpaid">Collect payment</span>'}
         ${b.notes ? `<br>📝 ${esc(b.notes)}` : ""}
       </div>
       <div class="actions">
@@ -897,7 +1088,9 @@ function renderJobs() {
         <a class="btn sm light" href="${waLink(b.phone)}" target="_blank">💬 WhatsApp</a>
         <a class="btn sm light" target="_blank" href="${maps + encodeURIComponent(b.status === "picked_up" ? b.to : b.from)}">🧭 Navigate</a>
         ${next ? `<button class="btn sm" data-job="${b.id}" data-next="${next}">Mark: ${STATUS[next]}</button>` : ""}
-        ${b.status === "picked_up" && !b.paid ? `<button class="btn sm light" data-cash="${b.id}">Cash received</button>` : ""}
+        ${["picked_up", "completed"].includes(b.status) && !b.paid ? `
+          <button class="btn sm light" data-paid="${b.id}" data-method="Cash">Cash received</button>
+          <button class="btn sm light" data-paid="${b.id}" data-method="Bank transfer">Transfer to me received</button>` : ""}
       </div>
     </div>`;
   }).join("") : `<div class="card empty">No jobs here.</div>`;
@@ -915,17 +1108,53 @@ $("jobList").addEventListener("click", async (e) => {
         await updateDoc(doc(db, "orderCards", b.orderToken), { status: t.dataset.next, updatedAt: serverTimestamp() });
       }
     }
-    if (t.dataset.cash) {
-      await updateDoc(doc(db, "bookings", t.dataset.cash), { paid: true, payMethod: "Cash", updatedAt: serverTimestamp() });
-      const b = bookings.find((x) => x.id === t.dataset.cash);
-      if (b?.orderToken) {
-        await updateDoc(doc(db, "orderCards", b.orderToken), { paid: true, payMethod: "Cash", updatedAt: serverTimestamp() });
+    if (t.dataset.paid) {
+      const method = t.dataset.method;
+      const b = bookings.find((x) => x.id === t.dataset.paid);
+      if (!confirm(`Confirm: you received ${rm(b.price)} (${method === "Cash" ? "cash" : "transfer to your account"})?`)) return;
+      await updateDoc(doc(db, "bookings", b.id), { paid: true, payMethod: method, paidTo: "driver", updatedAt: serverTimestamp() });
+      if (b.orderToken) {
+        await updateDoc(doc(db, "orderCards", b.orderToken), { paid: true, payMethod: method, updatedAt: serverTimestamp() });
       }
     }
   } catch (err) {
     alert("Update failed: " + err.message);
   }
 });
+
+// ----- Driver: earnings -----
+$("earnMonth").value = todayStr().slice(0, 7);
+$("earnMonth").addEventListener("change", renderEarnings);
+
+function renderEarnings() {
+  const list = bookings.filter((b) => b.status === "completed" && (b.date || "").startsWith($("earnMonth").value)).sort(byDateDesc);
+  const ready = list.filter((b) => b.paid && splitOf(b));
+  const debts = bookings.filter(debtOf);
+  const net = sum(debts, (b) => debtOf(b).toDriver - debtOf(b).toDeena);
+
+  $("earnStats").innerHTML = [
+    ["Completed jobs", list.length],
+    ["My share (paid jobs)", rm(sum(ready, (b) => splitOf(b).driver))],
+    [net < 0 ? "I pay Deena (all dates)" : "Deena pays me (all dates)", rm(Math.abs(net))]
+  ].map(([l, v]) => `<div class="stat"><div class="lbl">${l}</div><div class="val">${v}</div></div>`).join("");
+
+  $("earnList").innerHTML = list.length ? list.map((b) => {
+    const s = splitOf(b), d = debtOf(b), holder = holderOf(b);
+    const result = !b.paid ? "Customer has not paid yet" : !s || !holder ? "Waiting for admin to complete the amount"
+      : b.settled ? "✔ Settled" : d.toDriver ? "Deena pays me " + rm(d.toDriver) : "I pay Deena " + rm(d.toDeena);
+    return `
+    <div class="job">
+      <div class="when">${esc(fmtDate(b.date))} · ${esc(b.time || "--:--")}</div>
+      <div class="route">${esc(b.from)} → ${esc(b.to)}</div>
+      <div class="meta">
+        Full fare: ${rm(b.price)}<br>
+        ${s ? `My share: <b>${rm(s.driver)}</b><br>Deena commission: ${rm(s.deena)}<br>` : ""}
+        ${b.paid && holder ? `Paid to: ${holder === "driver" ? "me" : "Deena"}<br>` : ""}
+        <b>${result}</b>
+      </div>
+    </div>`;
+  }).join("") : `<div class="card empty">No completed jobs this month.</div>`;
+}
 
 // ----- Driver: job offers -----
 function renderOffers() {
@@ -958,7 +1187,7 @@ function renderOffers() {
       <div class="when">${esc(fmtDate(o.date))} · ${esc(o.time || "--:--")}</div>
       <div class="route">📍 <b>${esc(o.pickupArea)}</b><br>🏁 <b>${esc(o.dropArea)}</b></div>
       <div class="meta">
-        🚗 ${esc(o.vehicle || "Any")} · ${esc(o.pax)} pax<br>
+        🚗 ${esc(o.vehicle || "Any")} · ${esc(o.pax)} pax${bagText(o)}<br>
         💰 <b>Payout: ${rm(o.payout)}</b>
         ${o.driverNote ? `<br>📝 ${esc(o.driverNote)}` : ""}
       </div>

@@ -19,6 +19,8 @@ if (isConfigured) {
       time: data.time || "",
       vehicle: data.vehicle || "",
       pax: data.pax || 1,
+      bagsM: data.bagsM || 0,
+      bagsL: data.bagsL || 0,
       notes: data.notes || "",
       source: data.source || "web",
       status: "new",

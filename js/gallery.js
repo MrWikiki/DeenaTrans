@@ -1,26 +1,19 @@
-// Gallery images (local files, no GitHub API limit)
-// To add a photo: put it in the images folder and add its name here
-const galleryImages = [
-  "a.jpeg", "b.jpeg", "c.jpeg", "d.jpeg", "e.jpeg", "f.jpeg",
-  "g.jpeg", "h.jpeg", "i.jpeg", "j.jpeg", "k.jpeg"
+// Fleet photos by category. To change a photo: put it in the images folder and edit the name here
+const fleet = [
+  ["Budget", "a.jpeg"], ["Sedan", "b.jpeg"], ["Executive Sedan", "c.jpeg"], ["Premium Sedan", "d.jpeg"],
+  ["MPV", "f.jpeg"], ["Executive MPV", "g.jpeg"], ["Premium MPV", "h.jpeg"], ["Van", "i.jpeg"]
 ];
 
-const carousel = document.getElementById("image-carousel");
+const fleetGrid = document.getElementById("fleet-grid");
 
-galleryImages.forEach(name => {
+fleet.forEach(([name, file]) => {
+  const fig = document.createElement("figure");
   const img = document.createElement("img");
-  img.src = "images/" + name;
-  img.alt = "Deena Trans vehicle";
+  img.src = "images/" + file;
+  img.alt = name + " vehicle";
   img.loading = "lazy";
-  carousel.appendChild(img);
+  const cap = document.createElement("figcaption");
+  cap.textContent = name;
+  fig.append(img, cap);
+  fleetGrid.appendChild(fig);
 });
-
-// Auto-scroll, back to start at the end
-setInterval(() => {
-  const end = carousel.scrollWidth - carousel.clientWidth;
-  if (carousel.scrollLeft >= end - 5) {
-    carousel.scrollTo({ left: 0, behavior: "smooth" });
-  } else {
-    carousel.scrollBy({ left: 150, behavior: "smooth" });
-  }
-}, 2500);

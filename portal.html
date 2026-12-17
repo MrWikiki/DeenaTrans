@@ -142,6 +142,25 @@
   </form>
 </div>
 
+<!-- CHANGE PASSWORD (after admin reset) -->
+<div id="changeView" class="login-wrap hidden">
+  <form class="login-card" id="changeForm">
+    <h1><img src="images/favicon.ico" alt="">New Password</h1>
+    <p class="sub">Please set your own password before you continue.</p>
+    <div id="changeMsg"></div>
+    <div class="field">
+      <label for="newPass">New password (min 8 characters)</label>
+      <input type="password" id="newPass" required minlength="8" autocomplete="new-password">
+    </div>
+    <div class="field">
+      <label for="newPass2">Repeat new password</label>
+      <input type="password" id="newPass2" required minlength="8" autocomplete="new-password">
+    </div>
+    <button class="btn full" type="submit" id="changeBtn">Save Password</button>
+    <button class="link-btn" type="button" id="changeLogout">Log out</button>
+  </form>
+</div>
+
 <!-- APP (after login) -->
 <div id="appView" class="hidden">
   <header class="top">
@@ -189,24 +208,25 @@
     <section data-page="reports" class="page hidden">
       <div class="toolbar">
         <h2>Reports</h2>
-        <select id="repYear"></select>
+        <select id="repYear" aria-label="Year"></select>
+        <select id="repMonth" aria-label="Month"></select>
         <button class="btn light" id="csvBtn">⬇ Export CSV</button>
       </div>
+      <p class="small" style="margin-bottom:12px;">Fares and commission count completed and paid jobs only.</p>
       <div class="stats" id="repStats"></div>
-      <div class="row">
-        <div class="card">
-          <h3 style="margin-bottom:14px;">Revenue by month</h3>
-          <div class="bars" id="repMonths"></div>
+      <div id="repMissing"></div>
+      <div class="card" style="margin-bottom:18px;">
+        <h3 style="margin-bottom:14px;">By driver</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Driver</th><th>Jobs</th><th>Total fare</th><th>Driver share</th><th>Deena commission</th><th>To settle (all dates)</th><th></th></tr></thead>
+            <tbody id="repDrivers"></tbody>
+          </table>
         </div>
-        <div class="card">
-          <h3 style="margin-bottom:14px;">Jobs by driver</h3>
-          <div class="table-wrap">
-            <table>
-              <thead><tr><th>Driver</th><th>Jobs</th><th>Revenue</th></tr></thead>
-              <tbody id="repDrivers"></tbody>
-            </table>
-          </div>
-        </div>
+      </div>
+      <div class="card">
+        <h3 style="margin-bottom:14px;">Deena commission by month</h3>
+        <div class="bars" id="repMonths"></div>
       </div>
     </section>
 
@@ -229,6 +249,16 @@
       </div>
       <div class="stats" id="jobStats"></div>
       <div class="jobs" id="jobList"></div>
+    </section>
+
+    <!-- DRIVER: EARNINGS -->
+    <section data-page="earnings" class="page hidden">
+      <div class="toolbar">
+        <h2>My Earnings</h2>
+        <input type="month" id="earnMonth" aria-label="Month">
+      </div>
+      <div class="stats" id="earnStats"></div>
+      <div class="jobs" id="earnList"></div>
     </section>
 
   </main>

@@ -63,7 +63,7 @@
 
     /* ── HERO ── */
     .hero {
-      background: linear-gradient(135deg, var(--green-600) 0%, var(--green-400) 60%, var(--teal-400) 100%);
+      background: linear-gradient(135deg, var(--green-700), var(--green-600));
       padding: 80px 24px 70px;
       text-align: center;
       position: relative;
@@ -241,36 +241,27 @@
     .email-note { font-size: 0.82rem; color: var(--gray-400); text-align: center; margin-top: 10px; }
 
     /* ── VEHICLE PICKER ── */
-    .vehicle-picker {
-      border: 1px solid var(--gray-200); border-radius: var(--radius-sm);
-      background: var(--gray-50); padding: 12px; display: flex; flex-direction: column; gap: 12px;
+    .vp-title { font-size: 1.1rem; color: var(--gray-800); padding-top: 16px; border-top: 1px solid var(--gray-100); }
+    .vp-sub { font-size: 0.9rem; color: var(--gray-600); margin-bottom: 10px; }
+    .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px 36px; margin-bottom: 18px; }
+    .step-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-weight: 600; }
+    .stepper { display: flex; align-items: center; gap: 6px; }
+    .stepper button {
+      width: 44px; height: 44px; font-size: 1.3rem; color: var(--green-700); cursor: pointer;
+      background: var(--white); border: 1px solid var(--gray-200); border-radius: var(--radius-sm);
     }
-    .vp-group-label {
-      font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em;
-      text-transform: uppercase; color: var(--gray-400);
-      padding: 0 0 6px; border-bottom: 1px solid var(--gray-100);
-      margin-bottom: 6px;
+    .stepper output { min-width: 32px; text-align: center; font-size: 1.2rem; font-weight: 700; }
+    .vp-card { padding: 16px 18px; margin-bottom: 16px; border: 2px solid var(--green-500); border-radius: var(--radius-md); background: var(--green-50); }
+    .vp-card.contact { border-color: #B45309; background: #FFF7ED; }
+    .vp-tag { font-size: 0.8rem; font-weight: 600; color: var(--green-600); }
+    .vp-name { font-size: 1.4rem; font-weight: 700; color: var(--green-700); line-height: 1.4; }
+    .vp-card.contact .vp-name { color: #7C3A06; }
+    .vp-others { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+    .vp-others button {
+      min-height: 44px; padding: 8px; font-family: var(--font); font-size: 0.9rem; font-weight: 600; color: var(--gray-800);
+      background: var(--white); border: 1px solid var(--gray-200); border-radius: var(--radius-sm); cursor: pointer;
     }
-    .vp-group { display: flex; flex-direction: column; gap: 4px; }
-    .vp-options-row { display: flex; flex-wrap: wrap; gap: 6px; }
-    .vp-option {
-      display: inline-flex; flex-direction: column;
-      padding: 8px 14px; border-radius: var(--radius-sm);
-      border: 1.5px solid var(--gray-200); background: var(--white);
-      cursor: pointer; transition: border-color 0.15s, background 0.15s, transform 0.15s;
-      min-width: 100px;
-    }
-    .vp-option:hover { border-color: var(--green-300, #6fcca0); background: var(--green-50); transform: translateY(-1px); }
-    .vp-option.selected { border-color: var(--green-500); background: var(--green-50); box-shadow: 0 0 0 3px rgba(41,145,95,0.12); }
-    .vp-name { font-size: 0.875rem; font-weight: 600; color: var(--gray-800); }
-    .vp-detail { font-size: 0.75rem; color: var(--gray-400); margin-top: 2px; }
-    .vp-option.selected .vp-name { color: var(--green-700); }
-    .vp-option.selected .vp-detail { color: var(--green-600); }
-    .vp-selected-display {
-      margin-top: 8px; font-size: 0.85rem; font-weight: 500;
-      color: var(--gray-400); font-style: italic;
-    }
-    .vp-selected-display.chosen { color: var(--green-600); font-style: normal; font-weight: 600; }
+    .vp-others button:hover, .stepper button:hover { background: var(--green-50); border-color: var(--green-400); }
 
     /* ── FAQ ── */
     .faq-list { display: flex; flex-direction: column; gap: 10px; }
@@ -331,16 +322,11 @@
     }
     footer strong { color: rgba(255,255,255,0.9); }
 
-    /* ── GALLERY ── */
-    .gallery-scroll { display: flex; gap: 14px; overflow-x: auto; padding: 4px 0 12px; scroll-behavior: smooth; }
-    .gallery-scroll::-webkit-scrollbar { height: 4px; }
-    .gallery-scroll::-webkit-scrollbar-thumb { background: var(--gray-200); border-radius: 4px; }
-    .gallery-scroll img {
-      width: 200px; height: 130px; object-fit: cover;
-      border-radius: var(--radius-sm); flex-shrink: 0;
-      transition: transform 0.2s; cursor: zoom-in;
-    }
-    .gallery-scroll img:hover { transform: scale(1.04); }
+    /* ── FLEET ── */
+    .fleet-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+    .fleet-grid figure { background: var(--white); border: 1px solid var(--gray-100); border-radius: var(--radius-md); overflow: hidden; }
+    .fleet-grid img { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover; }
+    .fleet-grid figcaption { padding: 10px 12px; font-size: 0.9rem; font-weight: 600; }
 
     /* ── RESPONSIVE ── */
     @media (max-width: 600px) {
@@ -348,6 +334,7 @@
       .vehicle-options { grid-template-columns: repeat(3, 1fr); }
       .booking-body, .calc-body { padding: 20px; }
       .nav-links { display: none; }
+      .fleet-grid { grid-template-columns: repeat(2, 1fr); }
     }
 
     /* ── ANIMATIONS ── */
@@ -519,81 +506,47 @@
             </div>
           </div>
           <div class="form-group">
-            <label>Vehicle Type (With Luggage)</label>
-            <div class="vehicle-picker" id="vehiclePicker">
-
-              <div class="vp-group">
-                <div class="vp-group-label">🏷️ Budget</div>
-                <div class="vp-option" data-value="Budget SAGA (1–2 pax)">
-                  <div class="vp-name">Saga</div>
-                  <div class="vp-detail">1–2 pax · Budget</div>
+            <h4 class="vp-title">Passengers and luggage</h4>
+            <p class="vp-sub">We suggest a category with comfortable space for everyone.</p>
+            <div class="steps">
+              <div class="step-row">
+                <span id="bPaxLabel">Passengers</span>
+                <div class="stepper">
+                  <button type="button" data-step="bPax" data-by="-1" aria-label="Less Passengers">−</button>
+                  <output id="bPax" aria-labelledby="bPaxLabel">2</output>
+                  <button type="button" data-step="bPax" data-by="1" aria-label="More Passengers">+</button>
                 </div>
               </div>
-
-              <div class="vp-group">
-                <div class="vp-group-label">🚗 Sedan</div>
-                <div class="vp-option" data-value="Sedan Vios (1–3 pax)">
-                  <div class="vp-name">Vios</div>
-                  <div class="vp-detail">1–3 pax · Standard</div>
-                </div>
-                <div class="vp-option" data-value="Executive Camry (1–4 pax)">
-                  <div class="vp-name">Camry</div>
-                  <div class="vp-detail">1–4 pax · Executive</div>
-                </div>
-                <div class="vp-option" data-value="Premium BMW (1–4 pax)">
-                  <div class="vp-name">BMW</div>
-                  <div class="vp-detail">1–4 pax · Premium</div>
+              <div class="step-row">
+                <span id="bMedLabel">Medium luggage</span>
+                <div class="stepper">
+                  <button type="button" data-step="bMed" data-by="-1" aria-label="Less Medium luggage">−</button>
+                  <output id="bMed" aria-labelledby="bMedLabel">0</output>
+                  <button type="button" data-step="bMed" data-by="1" aria-label="More Medium luggage">+</button>
                 </div>
               </div>
-
-              <div class="vp-group">
-                <div class="vp-group-label">🚐 MPV</div>
-                <div class="vp-option" data-value="MPV Compact Alza (1–4 pax)">
-                  <div class="vp-name">Alza</div>
-                  <div class="vp-detail">1–4 pax · Compact</div>
-                </div>
-                <div class="vp-option" data-value="MPV Innova / Serena (1–4 pax)">
-                  <div class="vp-name">Innova / Serena</div>
-                  <div class="vp-detail">1–4 pax · Standard</div>
-                </div>
-                <div class="vp-option" data-value="MPV Executive Staria (1–6 pax)">
-                  <div class="vp-name">Staria</div>
-                  <div class="vp-detail">1–6 pax · Executive</div>
-                </div>
-                <div class="vp-option" data-value="MPV Premium Alphard / Vellfire (1–4 pax)">
-                  <div class="vp-name">Alphard / Vellfire</div>
-                  <div class="vp-detail">1–4 pax · Premium</div>
+              <div class="step-row">
+                <span id="bBigLabel">Large luggage</span>
+                <div class="stepper">
+                  <button type="button" data-step="bBig" data-by="-1" aria-label="Less Large luggage">−</button>
+                  <output id="bBig" aria-labelledby="bBigLabel">0</output>
+                  <button type="button" data-step="bBig" data-by="1" aria-label="More Large luggage">+</button>
                 </div>
               </div>
-
-              <div class="vp-group">
-                <div class="vp-group-label">🚌 Van</div>
-                <div class="vp-option" data-value="Van 10-seater (max 7 pax)">
-                  <div class="vp-name">Van 10s</div>
-                  <div class="vp-detail">max 7 pax</div>
-                </div>
-                <div class="vp-option" data-value="Van 14-seater (max 10 pax)">
-                  <div class="vp-name">Van 14s</div>
-                  <div class="vp-detail">max 10 pax</div>
-                </div>
-                <div class="vp-option" data-value="Van 18-seater (max 14 pax)">
-                  <div class="vp-name">Van 18s</div>
-                  <div class="vp-detail">max 14 pax</div>
-                </div>
-              </div>
-
             </div>
-            <input type="hidden" id="bVehicle" value="" />
-            <div class="vp-selected-display" id="vpDisplay">No vehicle selected</div>
-          </div>
-
-          <div class="form-group">
-            <label>Passengers</label>
-            <input type="number" id="bPax" min="1" max="14" value="2" />
+            <div class="vp-card" id="vpCard" aria-live="polite">
+              <div class="vp-tag" id="vpTag"></div>
+              <div class="vp-name" id="vpName"></div>
+              <div id="vpNote"></div>
+            </div>
+            <div id="vpMore">
+              <div class="vp-sub">Or choose another class</div>
+              <div class="vp-others" id="vpOthers"></div>
+            </div>
           </div>
           <div class="form-group">
             <label>Special Requests</label>
-            <textarea id="bNotes" placeholder="Flight number, extra luggage, airport paging, etc."></textarea>
+            <textarea id="bNotes" placeholder="Flight number, airport paging, etc."></textarea>
           </div>
           <button class="form-submit" id="btnSubmitWa">📨 Send Booking via WhatsApp</button>
         </div>
@@ -654,7 +607,7 @@
   <div class="container">
     <div class="section-label">Our Fleet</div>
     <h2 class="section-title" style="margin-bottom: 24px;">Clean, comfortable vehicles</h2>
-    <div class="gallery-scroll" id="image-carousel"></div>
+    <div class="fleet-grid" id="fleet-grid"></div>
   </div>
 </section>
 
@@ -683,14 +636,7 @@
           <span>What vehicles do you have?</span>
           <div class="faq-icon">+</div>
         </div>
-        <div class="faq-a"><div class="faq-a-inner">We offer sedans (1–4 passengers), MPVs (1–7 passengers), and Hi-Ace vans (up to 13 passengers). All vehicles are well-maintained, air-conditioned, and cleaned before every trip.</div></div>
-      </div>
-      <div class="faq-item">
-        <div class="faq-q">
-          <span>Is the price in the estimator final?</span>
-          <div class="faq-icon">+</div>
-        </div>
-        <div class="faq-a"><div class="faq-a-inner">The estimator gives a rough price range to help you plan. Final confirmed pricing is agreed via WhatsApp before your trip — no hidden charges. Toll and parking fees may apply for some routes.</div></div>
+        <div class="faq-a"><div class="faq-a-inner">We offer Budget, Sedan and MPV, with Executive and Premium classes, plus vans for bigger groups. Tell us your passengers and luggage when booking and we will suggest a comfortable vehicle.</div></div>
       </div>
       <div class="faq-item">
         <div class="faq-q">
@@ -704,7 +650,7 @@
           <span>Can I bring large luggage or extra bags?</span>
           <div class="faq-icon">+</div>
         </div>
-        <div class="faq-a"><div class="faq-a-inner">Absolutely. For large groups or heavy luggage, we recommend choosing the MPV or Hi-Ace for extra boot space. Mention your luggage details when booking so we can assign the right vehicle.</div></div>
+        <div class="faq-a"><div class="faq-a-inner">Yes. Add your medium and large luggage in the booking form. We use it to suggest a vehicle with enough space. If it is close to the limit, we will confirm with you on WhatsApp.</div></div>
       </div>
       <div class="faq-item">
         <div class="faq-q">
@@ -740,22 +686,49 @@
 </div>
 
 <script src="js/gallery.js"></script>
+<script src="js/vehicle-picker.js"></script>
 <script type="module" src="js/booking-save.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function() {
 
   // ── VEHICLE PICKER ──
-  document.addEventListener('click', function(e) {
-    const el = e.target.closest('.vp-option');
-    if (!el) return;
-    document.querySelectorAll('.vp-option').forEach(o => o.classList.remove('selected'));
-    el.classList.add('selected');
-    const val = el.dataset.value;
-    document.getElementById('bVehicle').value = val;
-    const display = document.getElementById('vpDisplay');
-    display.textContent = '✔ ' + val;
-    display.classList.add('chosen');
-  });
+  const trip = { bPax: 2, bMed: 0, bBig: 0 };
+  const limits = { bPax: [1, 20], bMed: [0, 20], bBig: [0, 20] };
+  let picked = null;      // class chosen by the customer
+  let vehicleText = '';   // text sent with the booking
+
+  function showVehicle() {
+    const { list, confirm } = suggestVehicles(trip.bPax, trip.bMed, trip.bBig);
+    const v = list.find(x => x.name === picked) || list[0];
+    const byId = id => document.getElementById(id);
+
+    byId('vpCard').classList.toggle('contact', !v);
+    byId('vpTag').textContent = !v ? '' : v === list[0] ? 'Suggested for you' : 'Your choice';
+    byId('vpName').textContent = v ? v.name : 'Let us arrange this for you';
+    byId('vpNote').textContent = v ? vehicleNote(v, trip.bMed, trip.bBig, confirm)
+      : 'Your group needs more space. We will suggest a larger vehicle or two vehicles, so everyone rides in comfort.';
+    vehicleText = !v ? 'Larger or more than one vehicle' : v.name + (confirm && v.mpv ? ' (confirm luggage)' : '');
+
+    const others = list.filter(x => x !== v);
+    byId('vpMore').style.display = others.length ? '' : 'none';
+    byId('vpOthers').replaceChildren(...others.map(x => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = x.name;
+      b.onclick = () => { picked = x.name; showVehicle(); };
+      return b;
+    }));
+  }
+
+  document.querySelectorAll('[data-step]').forEach(btn => btn.addEventListener('click', () => {
+    const id = btn.dataset.step;
+    const [min, max] = limits[id];
+    trip[id] = Math.max(min, Math.min(max, trip[id] + Number(btn.dataset.by)));
+    document.getElementById(id).textContent = trip[id];
+    picked = null;
+    showVehicle();
+  }));
+  showVehicle();
 
   // ── TAB SWITCHING ──
   document.querySelectorAll('.booking-tab').forEach(function(btn) {
@@ -776,8 +749,8 @@ document.addEventListener('DOMContentLoaded', function() {
     const to      = document.getElementById('bTo').value.trim();
     const date    = document.getElementById('bDate').value;
     const time    = document.getElementById('bTime').value;
-    const vehicle = document.getElementById('bVehicle').value;
-    const pax     = document.getElementById('bPax').value;
+    const vehicle = vehicleText;
+    const pax     = trip.bPax;
     const notes   = document.getElementById('bNotes').value.trim();
 
     if (!name || !phone || !from || !to || !date || !time) {
@@ -792,13 +765,14 @@ document.addEventListener('DOMContentLoaded', function() {
       + 'To: ' + to + '\n'
       + 'Date: ' + date + '\n'
       + 'Time: ' + time + '\n'
-      + 'Vehicle: ' + (vehicle || 'Not selected') + '\n'
+      + 'Vehicle: ' + vehicle + '\n'
       + 'Passengers: ' + pax + '\n'
+      + 'Luggage: ' + trip.bMed + ' medium, ' + trip.bBig + ' large\n'
       + 'Notes: ' + (notes || 'None');
 
     // Save booking to database (if portal is set up)
     if (window.saveBooking) {
-      window.saveBooking({ name, phone, from, to, date, time, vehicle, pax: Number(pax) || 1, notes, source: 'whatsapp' });
+      window.saveBooking({ name, phone, from, to, date, time, vehicle, pax, bagsM: trip.bMed, bagsL: trip.bBig, notes, source: 'whatsapp' });
     }
 
     window.open('https://wa.me/+601157152406?text=' + encodeURIComponent(msg), '_blank');

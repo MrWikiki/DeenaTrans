@@ -19,12 +19,10 @@ const {
   getFirestore, collection, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, arrayUnion, arrayRemove,
   onSnapshot, query, where, serverTimestamp, runTransaction, writeBatch
 } = await import(FB + "firebase-firestore.js");
-const { getFunctions, httpsCallable } = await import(FB + "firebase-functions.js");
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
-const functions = getFunctions(app, "asia-southeast1");
 
 // ---------- Shared data ----------
 const STATUS = {
@@ -109,29 +107,6 @@ $("forgotBtn").addEventListener("click", async () => {
 });
 
 $("logoutBtn").addEventListener("click", () => signOut(auth));
-$("changeLogout").addEventListener("click", () => signOut(auth));
-
-// Driver sets own password after an admin reset
-$("changeForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const pass = $("newPass").value;
-  if (pass !== $("newPass2").value) return showMsg($("changeMsg"), "The two passwords are not the same.");
-  $("changeBtn").disabled = true;
-  showMsg($("changeMsg"), "");
-  try {
-    const email = auth.currentUser.email;
-    await httpsCallable(functions, "setOwnPassword")({ password: pass });
-    // Old login is no longer valid, so log in again
-    await signOut(auth);
-    $("changeForm").reset();
-    await signInWithEmailAndPassword(auth, email, pass);
-  } catch (err) {
-    // Show the error on the screen the user is looking at
-    showMsg($(auth.currentUser ? "changeMsg" : "loginMsg"), err.message);
-  }
-  $("changeBtn").disabled = false;
-});
-
 onAuthStateChanged(auth, async (user) => {
   unsubs.forEach((u) => u());
   unsubs = [];
@@ -140,7 +115,6 @@ onAuthStateChanged(auth, async (user) => {
   if (!user) {
     closeModal();
     $("appView").classList.add("hidden");
-    $("changeView").classList.add("hidden");
     $("loginView").classList.remove("hidden");
     return;
   }
@@ -156,10 +130,6 @@ onAuthStateChanged(auth, async (user) => {
 
   me = { uid: user.uid, ...profile };
   $("loginView").classList.add("hidden");
-  if (me.role === "driver" && me.mustChangePassword === true) {
-    $("changeView").classList.remove("hidden");
-    return;
-  }
   $("appView").classList.remove("hidden");
   $("whoAmI").textContent = `${me.name || user.email} · ${me.role === "admin" ? "Admin" : "Driver"}`;
 
@@ -863,34 +833,28 @@ function userForm(u) {
   };
 }
 
-// Give a driver a temporary password. It is shown only once.
+// Email a reset link to the driver. The driver sets the new password.
 async function resetPassword(u) {
-  if (!confirm(`Reset password for ${u.name}? The old password will stop working.`)) return;
+  if (!u.email) return showMsg($("uMsg"), "This driver has no email.");
+  if (!confirm(`Send a password reset email to ${u.name}?\n\n${u.email}`)) return;
   $("uReset").disabled = true;
   try {
-    const res = await httpsCallable(functions, "resetDriverPassword")({ uid: u.id });
-    const text = "Deena Trans Portal\n\nYour temporary password: " + res.data.password
-      + "\nLogin: " + location.origin + location.pathname
-      + "\n\nYou must set your own password after login.";
+    await sendPasswordResetEmail(auth, u.email);
+    const text = "Salam " + (u.name || "") + ", link untuk tukar password Deena Trans Portal sudah dihantar ke email anda:\n" + u.email
+      + "\n\nSila semak Inbox dan folder Spam. Lepas tukar password, login di:\n" + location.origin + location.pathname;
     openModal(`
-      <h3>🔑 Temporary password</h3>
-      <div class="msg ok">Copy this now. It will not be shown again.</div>
-      <p>${esc(u.name)} · ${esc(u.email)}</p>
-      <p id="tmpPass" style="font:700 24px monospace;margin:14px 0">${esc(res.data.password)}</p>
+      <h3>🔑 Reset email sent</h3>
+      <div class="msg ok">Sent to ${esc(u.email)}. The driver must open the link and set a new password.</div>
+      <p>Not received? Check the Spam folder and make sure the email address is correct.</p>
       <div class="foot">
-        <button class="btn light" id="pCopy">📋 Copy</button>
-        ${u.phone ? `<a class="btn" style="text-decoration:none" target="_blank"
-          href="${waLink(u.phone)}?text=${encodeURIComponent(text)}">💬 Send by WhatsApp</a>` : ""}
-        <button class="btn light" id="pClose">Close</button>
+        ${u.phone ? `<a class="btn light" style="text-decoration:none" target="_blank"
+          href="${waLink(u.phone)}?text=${encodeURIComponent(text)}">💬 Tell driver by WhatsApp</a>` : ""}
+        <button class="btn" id="pClose">Close</button>
       </div>`);
     $("pClose").onclick = closeModal;
-    $("pCopy").onclick = async () => {
-      try { await navigator.clipboard.writeText(res.data.password); $("pCopy").textContent = "✔ Copied"; }
-      catch { alert("Please copy the password by hand."); }
-    };
   } catch (err) {
     if ($("uReset")) $("uReset").disabled = false;
-    if ($("uMsg")) showMsg($("uMsg"), "Reset failed: " + err.message);
+    if ($("uMsg")) showMsg($("uMsg"), "Reset failed: " + authError(err.code));
   }
 }
 

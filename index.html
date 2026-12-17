@@ -589,7 +589,7 @@
             <textarea id="eMessage" placeholder="Tell us your pickup location, destination, number of passengers, and any special requests..."></textarea>
           </div>
           <button class="form-submit email-btn" id="btnSubmitEmail">✉️ Send Enquiry via Email</button>
-          <p class="email-note">Your email app will open with a pre-filled message to <a href="mailto:info.deena@dtserve.my">info.deena@dtserve.my</a></p>
+          <p class="email-note">Your email app will open with a pre-filled message to <a href="mailto:dtransserv@gmail.com">dtransserv@gmail.com</a></p>
         </div>
         <div class="booking-success" id="emailSuccess">
           <div class="big-check">📧</div>
@@ -671,7 +671,7 @@
 
 <!-- FLOATING BUTTONS -->
 <div class="float-group">
-  <a href="mailto:info.deena@dtserve.my" class="float-btn fb-email">
+  <a href="mailto:dtransserv@gmail.com" class="float-btn fb-email">
     <div class="float-btn-icon">✉️</div>
     Email Us
   </a>
@@ -812,7 +812,7 @@ document.addEventListener('DOMContentLoaded', function() {
       window.saveBooking({ name, phone, email, date, time, notes: message, source: 'email' });
     }
 
-    window.location.href = 'mailto:info.deena@dtserve.my?subject=' + subject + '&body=' + body;
+    window.location.href = 'mailto:dtransserv@gmail.com?subject=' + subject + '&body=' + body;
     document.getElementById('emailForm').style.display = 'none';
     document.getElementById('emailSuccess').style.display = 'block';
   });

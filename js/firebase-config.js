@@ -12,7 +12,7 @@ export const firebaseConfig = {
 // Company details used on invoices
 export const company = {
   name: "Deena Trans Services",
-  email: "info.deena@dtserve.my",
+  email: "dtransserv@gmail.com",
   phone: "+60 11-5715 2406",
   website: "dtserve.my"
 };

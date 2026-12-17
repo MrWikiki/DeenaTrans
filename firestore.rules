@@ -6,7 +6,9 @@ service cloud.firestore {
     function signedIn() { return request.auth != null; }
     function profile() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
     function isAdmin() { return signedIn() && profile().role == 'admin' && profile().get('active', true) != false; }
-    function isDriver() { return signedIn() && profile().role == 'driver' && profile().get('active', true) != false; }
+    // Driver with a temporary password cannot see jobs until the password is changed
+    function isDriver() { return signedIn() && profile().role == 'driver' && profile().get('active', true) != false
+      && profile().get('mustChangePassword', false) != true; }
 
     // Staff profiles: user reads own profile, admin manages all
     match /users/{uid} {
@@ -17,6 +19,8 @@ service cloud.firestore {
     match /bookings/{id} {
       // Public website form can only create a new, unassigned booking
       allow create: if isAdmin() || (
+        request.resource.data.keys().hasOnly(['name', 'phone', 'email', 'from', 'to', 'date', 'time', 'vehicle', 'pax',
+          'bagsM', 'bagsL', 'notes', 'source', 'status', 'price', 'paid', 'driverId', 'driverName', 'plate', 'createdAt']) &&
         request.resource.data.status == 'new' &&
         request.resource.data.driverId == '' &&
         request.resource.data.price == 0 &&
@@ -29,7 +33,12 @@ service cloud.firestore {
         isDriver() &&
         resource.data.driverId == request.auth.uid &&
         request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['status', 'paid', 'payMethod', 'updatedAt', 'completedAt']) &&
+          .hasOnly(['status', 'paid', 'payMethod', 'paidTo', 'updatedAt', 'completedAt']) &&
+        // Driver can mark an unpaid job as paid to the driver, and cannot change it later
+        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['paid', 'payMethod', 'paidTo']) || (
+          resource.data.paid == false && request.resource.data.paid == true &&
+          request.resource.data.get('paidTo', 'driver') == 'driver'
+        )) &&
         request.resource.data.status in ['assigned', 'on_the_way', 'picked_up', 'completed']
       );
     }
